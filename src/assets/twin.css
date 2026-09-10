@@ -1,0 +1,273 @@
+:root {
+  --gov: #5ba3d9;
+  --gov-deep: #1e4d73;
+  --gold: #c9a227;
+  --ink: #e8eef4;
+  --muted: #a8b8c8;
+  --line: rgba(91, 163, 217, .22);
+  --amber: #d4a017;
+  --cyan: #5ba3d9;
+  --live: #3dcc8c;
+  --ended: #e05a5a;
+  --glass: rgba(12, 22, 34, .88);
+  --card-ink: #e8eef4;
+  --card-muted: #a8b8c8;
+  --card-line: rgba(91, 163, 217, .2);
+  --surface: #122033;
+  --font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  --label: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  --digits: 'Bahnschrift', 'Microsoft YaHei', sans-serif;
+}
+
+html, body { background: #0a1522; color: var(--ink); font-family: var(--font) }
+button, input, select { font-family: var(--font) }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--gov); outline-offset: 3px }
+
+.topbar {
+  height: 64px;
+  padding: 0 20px;
+  gap: 20px;
+  background: rgba(10, 21, 34, .92);
+  border-bottom: 1px solid var(--card-line);
+  box-shadow: inset 0 -2px 0 var(--gold);
+}
+.brand { font-size: 18px; font-weight: 700; letter-spacing: .06em; min-width: 220px }
+.brand-mark { color: var(--gold); font-family: var(--font); font-size: 22px; font-weight: 700; letter-spacing: 0 }
+.brand small { font-family: var(--font); font-size: 12px; letter-spacing: .08em; color: var(--muted); font-weight: 400; margin-top: 2px }
+.location-heading strong { font-size: 16px; font-weight: 600 }
+.eyebrow { font-family: var(--font); font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: none; color: var(--muted) }
+.status-label {
+  font-family: var(--font);
+  font-size: 13px;
+  letter-spacing: 0;
+  border: 1px solid var(--card-line);
+  border-radius: 4px;
+  background: rgba(18, 32, 51, .8);
+  color: var(--ink);
+}
+.status-label::before { background: var(--muted) }
+.status-label[data-state='live']::before { background: var(--live) }
+.status-label[data-state='paused']::before { background: var(--amber) }
+.status-label[data-state='ended']::before { background: var(--ended) }
+.icon-button {
+  border: 1px solid var(--card-line);
+  background: rgba(18, 32, 51, .8);
+  color: var(--ink);
+  border-radius: 4px;
+  min-width: 40px;
+  min-height: 40px;
+}
+
+.glass, .gov-card {
+  background: var(--glass);
+  color: var(--card-ink);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  backdrop-filter: none;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .35);
+}
+#map-tiles { transform-origin: 0 0; }
+.ops-panel::before { display: none }
+.mission-panel.ops-panel, .telemetry.ops-panel, .navigation.ops-panel, .fatal.ops-panel { position: absolute }
+.mission-panel, .telemetry, .navigation, .fatal { padding: 0; overflow: hidden }
+
+.gov-card-hd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  background: rgba(18, 36, 54, .95);
+  border-bottom: 1px solid var(--card-line);
+  color: var(--ink);
+}
+.gov-card-hd::before {
+  content: '';
+  width: 3px;
+  height: 16px;
+  background: var(--gold);
+  border-radius: 1px;
+  flex: none;
+}
+.gov-card-hd h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--ink);
+}
+.gov-card-hd span {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.gov-card-bd { padding: 16px; color: var(--card-ink) }
+.gov-card-bd h1 { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--ink); letter-spacing: 0 }
+.gov-card-bd .intro, .gov-card-bd .muted, .gov-card-bd .field-label, .gov-card-bd .loading-status {
+  color: var(--card-muted);
+}
+.gov-card-bd .intro { font-size: 13px; line-height: 1.65; margin: 0 0 16px }
+.field-label { font-size: 13px; color: var(--card-muted) }
+.field-label span { font-family: var(--font); font-size: 12px; letter-spacing: 0; color: var(--gov) }
+select {
+  border: 1px solid var(--card-line);
+  background: #152433;
+  color: var(--card-ink);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-size: 14px;
+  min-height: 44px;
+}
+.aircraft-info { border-bottom-color: var(--card-line); color: var(--card-ink) }
+.aircraft-symbol { width: 26px; height: 26px; color: var(--gov); flex: none; transform: none }
+.tag {
+  font-family: var(--font);
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--gov);
+  border: 1px solid var(--card-line);
+  background: rgba(91, 163, 217, .12);
+}
+.flight-specs span { font-family: var(--font); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--card-muted) }
+.flight-specs strong, dd, .heading strong, .tape strong, .review-stats strong, .throttle-heading strong {
+  font-family: var(--digits);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+.flight-specs strong { font-size: 22px; color: var(--ink) }
+.flight-specs small, dd small { color: var(--card-muted) }
+.toggle-row { color: var(--card-ink); font-size: 13px }
+.toggle-row small { color: var(--card-muted) }
+input[type=checkbox], input[type=range] { accent-color: var(--gov) }
+.primary-button {
+  background: var(--gov-deep);
+  color: var(--ink);
+  border: 1px solid rgba(91, 163, 217, .45);
+  border-radius: 4px;
+  letter-spacing: 0;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 44px;
+}
+.primary-button:hover:not(:disabled) { background: #245a86 }
+.loading-status { font-family: var(--font); font-size: 12px }
+
+.heading .eyebrow { color: var(--muted); font-size: 12px }
+.heading strong { font-size: 28px; font-weight: 700 }
+.tape > span { font-family: var(--font); letter-spacing: 0; font-size: 12px }
+.tape strong { font-size: 36px; border-color: rgba(232, 238, 244, .45) }
+.flight-reticle i, .flight-reticle b { border-color: var(--ink) }
+.hud-warning { font-family: var(--font); letter-spacing: .08em; color: var(--amber) }
+
+.live-mark { font-family: var(--font); letter-spacing: 0; color: var(--muted); font-size: 12px }
+.live-mark[data-state='运行'] { color: var(--live) }
+.live-mark[data-state='暂停'] { color: var(--amber) }
+dl > div { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--card-line) }
+dt { font-family: var(--font); font-size: 13px; letter-spacing: 0; color: var(--card-muted) }
+dd { font-size: 20px; color: var(--ink); font-weight: 600 }
+.throttle-heading label { font-family: var(--font); letter-spacing: 0; text-transform: none; color: var(--card-muted); font-size: 13px }
+.throttle-heading strong { color: var(--gov); font-size: 16px }
+
+.gov-card-hd .text-button { color: var(--gov); font-family: var(--font); letter-spacing: 0; font-size: 12px }
+.mini-map { background: #0d1a28; border: 1px solid var(--card-line); border-radius: 4px }
+#map-tiles { filter: saturate(.75) brightness(.78) }
+.north-label, .mini-plane { color: var(--gold) }
+.map-scale { border-bottom-color: var(--gold); font-family: var(--font); color: var(--ink) }
+.coordinates { font-family: var(--font); font-variant-numeric: tabular-nums; color: var(--card-muted) }
+
+.view-controls { background: var(--glass); border: 1px solid var(--card-line) }
+.view-controls button { color: var(--card-ink); border-radius: 4px }
+.view-controls button.active {
+  background: rgba(91, 163, 217, .22);
+  color: var(--gov);
+  box-shadow: inset 0 0 0 1px rgba(91, 163, 217, .5);
+}
+.view-controls button span { font-family: var(--font); opacity: .7 }
+.secondary-button {
+  background: rgba(18, 32, 51, .88);
+  color: var(--ink);
+  border: 1px solid var(--card-line);
+  border-radius: 4px;
+  font-size: 13px;
+  min-height: 40px;
+}
+kbd { border-radius: 4px; font-family: var(--font); background: rgba(18, 32, 51, .8); border-color: var(--card-line) }
+.attribution { font-family: var(--font) }
+.toast, dialog {
+  background: #122033;
+  color: var(--card-ink);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+}
+dialog::backdrop { background: rgba(4, 10, 16, .62); backdrop-filter: blur(6px) }
+.toast { color: var(--card-ink) }
+.fatal { color: var(--card-ink) }
+.fatal h2, dialog h2 { color: var(--ink) }
+.panel-heading { display: none }
+
+.review-dialog { width: min(720px, calc(100vw - 32px)); padding: 0; overflow: hidden }
+.review-hd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--card-line);
+}
+.review-hd .eyebrow { color: var(--gold) }
+.review-hd h2 { margin: 4px 0 0; font-size: 18px; font-weight: 600 }
+.review-verdict { margin: 12px 16px 0; padding: 12px 14px; border-radius: 6px; border: 1px solid var(--card-line); background: #152433 }
+.review-verdict[data-passed='true'] { border-color: rgba(61, 204, 140, .45) }
+.review-verdict[data-passed='false'] { border-color: rgba(224, 90, 90, .5) }
+.review-verdict strong { display: block; font-size: 16px }
+.review-verdict[data-passed='true'] strong { color: var(--live) }
+.review-verdict[data-passed='false'] strong { color: var(--ended) }
+.review-verdict ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.6 }
+.review-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 16px 16px 8px;
+}
+.review-kpis > div {
+  background: #152433;
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 12px;
+}
+.review-kpis span { display: block; color: var(--muted); font-size: 12px }
+.review-kpis strong { display: block; margin-top: 6px; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums }
+.review-map-wrap {
+  position: relative;
+  margin: 8px 16px 0;
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d1a28;
+}
+#review-map { width: 100%; height: auto; display: block; background: #0d1a28 }
+.review-legend {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  background: rgba(12, 22, 34, .82);
+  border: 1px solid var(--card-line);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.review-legend li { display: flex; align-items: center; gap: 6px; color: var(--ink) }
+.review-legend i { width: 10px; height: 10px; border-radius: 50%; flex: none }
+.review-legend .leg-start { background: var(--live) }
+.review-legend .leg-end { background: var(--ended) }
+.review-legend .leg-path { height: 3px; border-radius: 1px; background: var(--ended); width: 14px }
+.review-note { margin: 10px 16px 0; font-size: 12px; line-height: 1.6; color: var(--muted) }
+.review-actions { padding: 12px 16px 16px }
+@media (max-width: 760px) {
+  .review-kpis { grid-template-columns: 1fr; }
+  .review-kpis strong { font-size: 18px }
+}

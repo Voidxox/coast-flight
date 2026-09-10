@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createFlight, stepFlight, flightBasis, trackGeoJSON, DEG, COURSES, evaluateCourse } from '../src/engine/flight.ts';
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../public');
+const run=(s,input,seconds=20,dt=1/60)=>{for(let i=0;i<Math.round(seconds/dt);i++)stepFlight(s,input,dt);return s;};
+const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
+
+test('平飞向当前航向推进，保持高度并累计真实时间与距离',()=>{
+ const s=createFlight();s.heading=0;const start=s.lat;run(s,{},60);
+ assert.ok(s.lat>start);assert.ok(Math.abs(s.lon-104.066)<1e-8);assert.equal(s.altitude,800);
+ assert.ok(Math.abs(s.elapsed-60)<1e-7);assert.ok(s.distance>9500 && s.distance<12000);
+});
+test('右滚转向右转弯，左右操纵具有镜像结果',()=>{
+ const a=createFlight(),b=createFlight();a.heading=b.heading=Math.PI;
+ run(a,{roll:1},12);run(b,{roll:-1},12);
+ assert.ok(a.heading>Math.PI && b.heading<Math.PI);
+ assert.ok(Math.abs((a.heading-Math.PI)+(b.heading-Math.PI))<1e-8);
+ assert.ok(a.lon<b.lon);
+});
+test('拉升增高且消耗空速；俯冲降低高度',()=>{
+ const up=createFlight(),down=createFlight(),level=createFlight();run(up,{pitch:1});run(down,{pitch:-1});run(level,{});
+ assert.ok(up.altitude>level.altitude && down.altitude<level.altitude);assert.ok(up.speed<level.speed);
+});
+test('油门响应、低速下沉和辅助回正',()=>{
+ const slow=createFlight(),fast=createFlight();slow.throttle=0;fast.throttle=1;run(slow,{},60);run(fast,{},60);
+ assert.ok(slow.speed<85 && slow.altitude<800);assert.ok(fast.speed>290);
+ fast.roll=50*DEG;fast.pitch=20*DEG;run(fast,{},8);assert.ok(Math.abs(fast.roll)<.001 && Math.abs(fast.pitch)<.001);
+});
+test('地形未知不会伪判触地；已知地面触地后停止积分',()=>{
+ const s=createFlight();s.altitude=50;stepFlight(s,{},1/60,null);assert.equal(s.crashed,false);
+ stepFlight(s,{},1/60,60);assert.equal(s.crashed,true);assert.equal(s.altitude,63);
+ const clone={...s};stepFlight(s,{pitch:1},1/60,60);assert.deepEqual(s,clone);
+});
+test('120Hz 与 60Hz 积分接近且长时间不会出现非有限状态',()=>{
+ const a=run(createFlight(),{roll:.3,pitch:.1},120,1/60),b=run(createFlight(),{roll:.3,pitch:.1},120,1/120);
+ assert.ok(Math.abs(a.altitude-b.altitude)<2);assert.ok(Math.abs(a.lon-b.lon)<.0001);
+ const long=run(createFlight(),{yaw:.2},3600);for(const v of Object.values(long))if(typeof v==='number')assert.ok(Number.isFinite(v));
+ assert.throws(()=>stepFlight(a,{},1));assert.throws(()=>stepFlight(a,{},NaN));
+});
+test('GLB 三个轴映射正交且机头严格沿飞行方向',()=>{
+ for(const heading of [0,90,180,270])for(const pitch of [-30,0,40])for(const roll of [-60,0,60]){
+ const b=flightBasis({...createFlight(),heading:heading*DEG,pitch:pitch*DEG,roll:roll*DEG});
+ for(const v of Object.values(b))assert.ok(Math.abs(dot(v,v)-1)<1e-10);
+ assert.ok(Math.abs(dot(b.right,b.forward))<1e-10);assert.ok(Math.abs(dot(b.up,b.forward))<1e-10);assert.ok(Math.abs(dot(b.up,b.right))<1e-10);
+ }
+ const north=flightBasis({...createFlight(),heading:0});assert.deepEqual(north.forward,[0,1,0]);
+});
+test('航迹导出保留 WGS84 三维坐标，拒绝空记录',()=>{
+ assert.throws(()=>trackGeoJSON([],'tianfu'));const points=[{lon:104.06,lat:30.65,altitude:800},{lon:104.08,lat:30.67,altitude:820}];
+ const j=trackGeoJSON(points,'tianfu');assert.deepEqual(j.features[0].geometry.coordinates,[[104.06,30.65,800],[104.08,30.67,820]]);
+});
+test('课目判定：触地、掉高和航程不足判不合格，达标则通过',()=>{
+ const course=COURSES.tianfu;
+ const fail=evaluateCourse(course,{crashed:true,distance:4000,minAltitudeSeen:800,minAglSeen:250,altitudeViolated:false,aglViolated:false});
+ assert.equal(fail.passed,false);assert.ok(fail.reasons.some(r=>r.includes('触地')));
+ const low=evaluateCourse(course,{crashed:false,distance:4000,minAltitudeSeen:500,minAglSeen:40,altitudeViolated:true,aglViolated:true});
+ assert.equal(low.passed,false);
+ const short=evaluateCourse(course,{crashed:false,distance:500,minAltitudeSeen:800,minAglSeen:250,altitudeViolated:false,aglViolated:false});
+ assert.equal(short.passed,false);
+ const ok=evaluateCourse(course,{crashed:false,distance:4000,minAltitudeSeen:700,minAglSeen:180,altitudeViolated:false,aglViolated:false});
+ assert.equal(ok.passed,true);
+});
+test('交付模型保留五个控制面与实际三角面数',()=>{
+ const bytes=readFileSync(resolve(root,'assets/modern_jet_fighter.glb'));assert.equal(bytes.toString('ascii',0,4),'glTF');
+ const gltf=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));const nodes=new Map(gltf.nodes.map(n=>[n.name,n]));
+ for(const n of ['Aileron_L','Aileron_R','Elevator','Rudder','Rudder_R'])assert.ok(nodes.get(n).mesh!==undefined);
+ const triangles=gltf.meshes.flatMap(m=>m.primitives).reduce((sum,p)=>sum+gltf.accessors[p.indices].count/3,0);assert.equal(triangles,6496);
+});
