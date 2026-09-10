@@ -1,45 +1,63 @@
-# COAST / 海岸飞行
+# 低空空域数字孪生培训 · 成都市区
 
-真实卫星地图与高程地形上的 WebGL 飞行产品。三个空域为香港西贡、大屿山和深圳大鹏半岛，使用本次制作的双发战斗机 GLB（6,496 三角面）。
+在真实卫星影像与高程地形上做市区低空预演：选课目、空中接入、高度保持，结束后用卫星底图讲评航迹。面向课前地形与空域认知，不是民航全动模拟机，也不代表真实战机气动。
+
+三个空域：
+
+| 空域 | 课目 | 最低海拔 | 最低离地 | 最低航程 |
+|---|---|---:|---:|---:|
+| 天府广场 · 中心城区 | 中心城区低空认知 | 620 m | 100 m | 2 km |
+| 金融城 · 南部新区 | 南部新区走廊 | 620 m | 100 m | 2 km |
+| 锦江走廊 · 沿江 | 锦江沿岸预演 | 620 m | 80 m | 2 km |
+
+战斗机模型为本次制作的双发喷气 GLB（6,496 三角面）。
 
 ## 运行
 
-需要 Node.js。无需安装依赖，在本目录执行 `node serve.cjs`，打开 http://127.0.0.1:4311/ 。页面与 CesiumJS 1.145.0 已保存在 dist，Web 服务器应正确返回 `.mjs` 为 JavaScript MIME、`.wasm` 为 application/wasm。
+需要 Node.js 24+。克隆后安装依赖并启动开发服务器：
 
-地图依赖网络。浏览器需支持 WebGL 2 和硬件加速。地图服务失败时显示明确错误，不会用虚构地形冒充真实地图。未使用账号密钥。
+```bash
+npm install
+npm run dev
+```
+
+浏览器打开 http://127.0.0.1:4311/ 。端口被占用时 Vite 会因 `--strictPort` 直接退出。
+
+其他命令：`npm test`、`npm run typecheck`、`npm run build`。构建产物可用 `npm run preview`，或先 `npm run build` 再 `node serve.cjs`（读取 `dist/`）。
+
+地图依赖外网。浏览器需 WebGL 2 与硬件加速。影像与地形来自 Esri，国内网络下首包可能较慢；服务失败时页面会提示，不会用虚构地形冒充真实地图。未内置 Ion 或其他密钥。
 
 ## 操作
 
-- 选择空域，点击“开始飞行”，从空中进入场景。
-- W / S 抬头和低头；A / D 滚转；Q / E 方向舵；+ / - 油门。
-- 空格暂停/继续；V 切换追尾、第一人称和自由观察；R 重新开始；H 操作说明。
-- 自由观察暂停飞行，支持鼠标旋转和缩放。离开窗口或切换浏览器标签页也会暂停，防止键位卡住或意外飞行。
-- 触屏提供操纵摇杆和方向按钮；油门可通过桌面侧栏滑块调节。
-- “查看航迹”展示本次飞行记录，可导出 WGS84 GeoJSON，第三维为米制高度。航迹存在当前会话内，刷新后清空。
+- 选择空域，点击「开始课目」，从空中进入场景。
+- W / S 俯仰，A / D 滚转，Q / E 方向舵，+ / − 油门。
+- 空格暂停或继续（触地后空格重新开始）；V 切换追尾、第一人称、自由观察；R 重新开始；H 操作说明。
+- 自由观察会暂停飞行：拖动绕飞机旋转，滚轮靠近或远离飞机，缩放始终对准飞机而不是地面。
+- 离开窗口或切换标签页会暂停，避免键位卡住。
+- 触屏使用左下摇杆与方向按钮；油门在遥测侧栏调节。
+- 「课目讲评」给出合格/不合格原因，并在卫星底图上叠加本次航迹，可导出 WGS84 GeoJSON（高度单位为米）。航迹只存在当前会话，刷新后清空。
+
+合格条件：未触地、飞行中海拔与离地不低于课目要求、航程达到最低距离。地形尚未加载时不把离地高度算作违规。
 
 ## 实现边界
 
-飞行积分器只在 Web 端，使用固定 60 Hz 时间步长和轻量娱乐飞行模型。包含俯仰/滚转/转向、油门、低速下沉、辅助回正与已加载地形碰撞。不代表真实战机气动参数，不包含战斗、武器系统、起降流程或专业训练功能。
-
-GLB 的 +X 右、+Y 上、-Z 前显式映射至 Cesium 东北天坐标。五个独立控制面围绕原铰链驱动；起落架在空中模式隐藏。第一人称是机头视角，不包含尚未制作的驾驶舱内饰。
-
-真实地形不含独立城市建筑模型，城市通过卫星影像呈现。地形高度未加载时不伪造离地高度或碰撞结果。航迹 7,200 点后均匀稀疏，限制长时间会话内存。
-
-CesiumJS 使用本地固定版本，无运行时 CDN 引擎依赖。字体使用 Google Fonts 并提供本地系统字体回退。地图服务在本次开发中通过 HTTP 与 CORS 检查；线上服务可用性仍受提供方与用户网络影响。
+- 技术栈：Vue 3 + Vite + CesiumJS 1.145，飞行积分在浏览器内以固定 60 Hz 步进。
+- 模型包含俯仰 / 滚转 / 转向、油门、低速下沉、辅助回正，以及**已加载地形**上的碰撞。不含武器、起降流程或专业训练鉴定。
+- GLB 的 +X 右、+Y 上、−Z 前映射到 Cesium 东北天。五个控制面绕原铰链驱动；空中模式隐藏起落架。第一人称是机头外视，没有驾驶舱内饰。
+- 真实地形不含独立城市建筑白模，街道肌理靠卫星影像。地形高度未知时不伪造离地高度或碰撞。
+- 航迹超过 7,200 点后均匀稀疏。字体优先微软雅黑 / 苹方，不请求 Google Fonts。
+- Cesium 资源从本地 `node_modules/cesium` 提供，开发时由 Vite 中间件挂到 `/cesium/`，避免把 HTML 当成天空盒 JPEG。
 
 ## 验证
 
-`node --test tests/flight.test.mjs` 检查运动方向、左右转弯、俯仰、低速、辅助回正、碰撞状态、时间步长一致性、长时间数值稳定性、GLB 轴向与三角面数、GeoJSON 和页面资源引用。
+`npm test` 覆盖平飞方向、左右转弯、俯仰与空速、低速下沉、辅助回正、未知地形不伪判触地、60/120 Hz 积分一致性、长时间有限值、GLB 轴向与三角面数、GeoJSON，以及课目合格判定。
 
-完成 JavaScript 语法检查、本地 HTTP 入口与静态资源检查。当前未执行浏览器自动点击、画面截图或 GPU 渲染验收；实际显卡表现与移动设备交互仍需在浏览器体验确认。
+当前未做浏览器自动点击或 GPU 截图验收。可选 WebMCP 工具 `read_flight_state`、`set_flight_paused` 复用页面会话；未宣称已在外部 MCP 宿主实测。
 
-可选 WebMCP 暴露 `read_flight_state` 与 `set_flight_paused`，复用页面会话状态并验证输入。当前环境未提供可用的 WebMCP 验证上下文，未宣称完成该接口实测。
+## 数据与许可
 
-## 数据和许可
-
-- 三维渲染：[CesiumJS](https://cesium.com/platform/cesiumjs/)，Apache 2.0，许可见 dist/vendor/CESIUM-LICENSE.md。
-- 卫星影像：Esri World Imagery，来源 Esri、Maxar、Earthstar Geographics 及 GIS User Community，页面保留来源信息。
+- 三维引擎：[CesiumJS](https://cesium.com/platform/cesiumjs/)，Apache 2.0，许可见 `node_modules/cesium/LICENSE.md`。
+- 卫星影像：Esri World Imagery（Esri、Maxar、Earthstar Geographics 及 GIS User Community），页面保留来源信息。
 - 高程：[Esri WorldElevation3D Terrain3D](https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer)。
-- [Cesium 地形接口文档](https://cesium.com/learn/cesiumjs/ref-doc/ArcGISTiledElevationTerrainProvider.html)及[模型接口文档](https://cesium.com/learn/cesiumjs/ref-doc/Model.html)。
 
-对外使用地图服务时应遵守提供方当前服务条件；代码未内置任何付费密钥或秘密。
+对外使用地图服务须遵守提供方当前条款；本仓库代码未内置付费密钥。
