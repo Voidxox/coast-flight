@@ -40,6 +40,7 @@ export default defineConfig({
       targets: ['ThirdParty', 'Workers', 'Assets', 'Widgets'].map(name => ({
         src: `node_modules/cesium/Build/Cesium/${name}`,
         dest: 'cesium',
+        rename: { stripBase: 4 },
       })),
     }),
   ],

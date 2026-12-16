@@ -4,6 +4,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createFlight, stepFlight, flightBasis, trackGeoJSON, DEG, COURSES, evaluateCourse } from '../src/engine/flight.ts';
+import { reviewMap } from '../src/engine/trackMap.ts';
+import { groundAt, GRID_RADIUS, GRID_STEP } from '../src/engine/flight.ts';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../public');
 const run=(s,input,seconds=20,dt=1/60)=>{for(let i=0;i<Math.round(seconds/dt);i++)stepFlight(s,input,dt);return s;};
 const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
@@ -33,6 +35,17 @@ test('地形未知不会伪判触地；已知地面触地后停止积分',()=>{
  const s=createFlight();s.altitude=50;stepFlight(s,{},1/60,null);assert.equal(s.crashed,false);
  stepFlight(s,{},1/60,60);assert.equal(s.crashed,true);assert.equal(s.altitude,63);
  const clone={...s};stepFlight(s,{pitch:1},1/60,60);assert.deepEqual(s,clone);
+});
+test('高程在邻点之间平滑插值，切到另一空域或采样无效时不能沿用旧高度',()=>{
+ const {lon,lat}=createFlight('jingrong'),size=GRID_RADIUS*2+1;
+ const points=Array.from({length:size*size},(_,i)=>({height:480+(i%size-GRID_RADIUS)*2+(Math.floor(i/size)-GRID_RADIUS)*4}));
+ const grid={lon,lat,points};
+ assert.equal(groundAt(grid,lon,lat),480);
+ assert.ok(Math.abs(groundAt(grid,lon+GRID_STEP/2,lat+GRID_STEP/2)-483)<1e-6);
+ const other=createFlight('tianfu');
+ assert.equal(groundAt(grid,other.lon,other.lat),null);
+ points[Math.floor(points.length/2)].height=NaN;
+ assert.equal(groundAt(grid,lon,lat),null);
 });
 test('120Hz 与 60Hz 积分接近且长时间不会出现非有限状态',()=>{
  const a=run(createFlight(),{roll:.3,pitch:.1},120,1/60),b=run(createFlight(),{roll:.3,pitch:.1},120,1/120);
@@ -67,5 +80,43 @@ test('交付模型保留五个控制面与实际三角面数',()=>{
  const bytes=readFileSync(resolve(root,'assets/modern_jet_fighter.glb'));assert.equal(bytes.toString('ascii',0,4),'glTF');
  const gltf=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));const nodes=new Map(gltf.nodes.map(n=>[n.name,n]));
  for(const n of ['Aileron_L','Aileron_R','Elevator','Rudder','Rudder_R'])assert.ok(nodes.get(n).mesh!==undefined);
- const triangles=gltf.meshes.flatMap(m=>m.primitives).reduce((sum,p)=>sum+gltf.accessors[p.indices].count/3,0);assert.equal(triangles,6496);
+ assert.ok(gltf.materials.some(m=>m.name==='CF | marigold'));
+ const triangles=gltf.meshes.flatMap(m=>m.primitives).reduce((sum,p)=>sum+gltf.accessors[p.indices].count/3,0);assert.equal(triangles,13956);
+});
+
+test('城区模型包含压缩网格、内置立面和屋顶材质，轮廓数据可溯源',()=>{
+ const bytes=readFileSync(resolve(root,'assets/chengdu.glb'));
+ const gltf=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+ assert.equal(bytes.readUInt32LE(8),bytes.length);
+ assert.ok(gltf.extensionsUsed.includes('KHR_draco_mesh_compression'));
+ assert.ok(gltf.images.length>1 && gltf.images.every(i=>i.bufferView!==undefined));
+ assert.ok(existsSync(resolve(root,'assets/chengdu-streets.webp')));
+ const source=JSON.parse(readFileSync(resolve(root,'assets/chengdu.json'),'utf8'));
+ assert.match(source.credit,/OpenStreetMap/);
+ assert.equal(source.buildings.length,2970);
+ for(const [base,top,rings] of source.buildings)assert.ok(base<top && rings[0].length>=3);
+});
+
+test('讲评地图按航程缩放，往北移动在画面中向上，比例尺反映相同的实际距离',()=>{
+ for(const meters of [180,2000,55000]){
+  const start={lon:104.066,lat:30.657,altitude:800};
+  const end={...start,lat:start.lat+meters/6378137/DEG};
+  const map=reviewMap([start,end]);
+  const pixels=map.line[0].y-map.line[1].y;
+  // 180 米的短轨迹已放至 16 级和 2 倍显示上限，不再继续放大卫星像素。
+  const expected=Math.min(252,meters*256*2**17/(40075016.686*Math.cos(start.lat*DEG)));
+  assert.ok(Math.abs(pixels-expected)<.01);
+  assert.equal(map.line[0].x,map.width/2);
+  const length=parseFloat(map.label)*(map.label.endsWith('km')?1000:1);
+  assert.ok(Math.abs(map.scale/pixels*meters-length)<length*.001);
+  assert.ok(map.scale<=130 && map.tiles.length>0 && map.tiles.length<=15);
+ }
+});
+
+test('极短或重合的航迹采用最大可用图层，坐标与比例尺均为有效数值',()=>{
+ const p=createFlight();
+ const map=reviewMap([p,p]);
+ assert.deepEqual(map.line[0],{x:map.width/2,y:map.height/2});
+ assert.ok(Number.isFinite(map.scale) && map.scale>0);
+ assert.ok(map.tiles.every(tile=>tile.src.includes('/tile/16/')));
 });

@@ -10,7 +10,7 @@
 | 金融城 · 南部新区 | 南部新区走廊 | 620 m | 100 m | 2 km |
 | 锦江走廊 · 沿江 | 锦江沿岸预演 | 620 m | 80 m | 2 km |
 
-战斗机模型为本次制作的双发喷气 GLB（6,496 三角面）。
+战斗机模型为 Blender 制作原创展示涂装的双发喷气 GLB（CF-01，6,496 三角面）；城区建筑模型（`public/assets/chengdu.glb`，2,970 个轮廓与分部）及离线街区托底图（`public/assets/chengdu-streets.webp`）基于 OpenStreetMap 公开轮廓数据在 Blender 中建模并贴图生成。
 
 ## 运行
 
@@ -44,20 +44,22 @@ npm run dev
 - 技术栈：Vue 3 + Vite + CesiumJS 1.145，飞行积分在浏览器内以固定 60 Hz 步进。
 - 模型包含俯仰 / 滚转 / 转向、油门、低速下沉、辅助回正，以及**已加载地形**上的碰撞。不含武器、起降流程或专业训练鉴定。
 - GLB 的 +X 右、+Y 上、−Z 前映射到 Cesium 东北天。五个控制面绕原铰链驱动；空中模式隐藏起落架。第一人称是机头外视，没有驾驶舱内饰。
-- 真实地形不含独立城市建筑白模，街道肌理靠卫星影像。地形高度未知时不伪造离地高度或碰撞。
-- 航迹超过 7,200 点后均匀稀疏。字体优先微软雅黑 / 苹方，不请求 Google Fonts。
-- Cesium 资源从本地 `node_modules/cesium` 提供，开发时由 Vite 中间件挂到 `/cesium/`，避免把 HTML 当成天空盒 JPEG。
+- 城区楼群基于公开建筑轮廓与估算高度生成，仅用于低空景观纵深参考，不参与地形取样、碰撞或课目评分；缺失轮廓的街区由卫星影像或本地街区底图承接。地形高度未知时不伪造离地高度或碰撞。
+- 离地仪表与触地判定共用固定精度（12 级）的地形网格采样与平滑插值，避免冷启动或快速切换空域时受粗层级地形影响。
+- 航迹超过 7,200 点后均匀稀疏；讲评页支持拖动海拔曲线联动回看位置，并在卫星瓦片未到或加载失败时以本地街区图兜底。字体优先微软雅黑 / 苹方，不请求 Google Fonts。
+- Cesium 资源从本地 `node_modules/cesium` 提供，开发时由 Vite 中间件挂到 `/cesium/`，构建时通过 `vite-plugin-static-copy` 平铺复制到 `dist/cesium/`，避免静态托管将资源请求回退成 HTML。
 
 ## 验证
 
-`npm test` 覆盖平飞方向、左右转弯、俯仰与空速、低速下沉、辅助回正、未知地形不伪判触地、60/120 Hz 积分一致性、长时间有限值、GLB 轴向与三角面数、GeoJSON，以及课目合格判定。
+`npm test` 覆盖 14 项单元测试：平飞方向、左右转弯、俯仰与空速、低速下沉、辅助回正、未知地形不伪判触地、高程网格插值与切换失效、60/120 Hz 积分一致性、长时间有限值、GLB 轴向与控制面/三角面数、城区压缩模型与轮廓溯源、GeoJSON 导出、讲评地图缩放比例尺，以及课目合格判定。
 
-当前未做浏览器自动点击或 GPU 截图验收。可选 WebMCP 工具 `read_flight_state`、`set_flight_paused` 复用页面会话；未宣称已在外部 MCP 宿主实测。
+同时已通过 Playwright 对生产构建（`vite build` + `vite preview`）执行桌面端、触屏端（竖屏/横屏旋转）、冷启动快速切换、卫星影像中断兜底及地形连接失败重连验证。可选 WebMCP 工具 `read_flight_state`、`set_flight_paused` 复用页面会话；未宣称已在外部 MCP 宿主实测。
 
 ## 数据与许可
 
 - 三维引擎：[CesiumJS](https://cesium.com/platform/cesiumjs/)，Apache 2.0，许可见 `node_modules/cesium/LICENSE.md`。
 - 卫星影像：Esri World Imagery（Esri、Maxar、Earthstar Geographics 及 GIS User Community），页面保留来源信息。
 - 高程：[Esri WorldElevation3D Terrain3D](https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer)。
+- 城区建筑轮廓与街区底图：[OpenFreeMap](https://openfreemap.org/) / [OpenMapTiles](https://openmaptiles.org/) / [© OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)（ODbL），页面保留署名。
 
 对外使用地图服务须遵守提供方当前条款；本仓库代码未内置付费密钥。

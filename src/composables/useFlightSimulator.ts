@@ -7,7 +7,7 @@ export function useFlightSimulator(container: Ref<HTMLElement | null>) {
   const flight = shallowRef({ ...state });
   const track = shallowRef<TrackPoint[]>([]);
   const session = reactive({
-    ready: false, started: false, running: false, view: 'chase' as FlightView, error: '', message: '', ground: null as number | null,
+    ready: false, imageryReady: false, started: false, running: false, view: 'chase' as FlightView, error: '', message: '', ground: null as number | null,
     minAltitudeSeen: createFlight().altitude, minAglSeen: null as number | null, altitudeViolated: false, aglViolated: false,
   });
   const helpOpen = shallowRef(false), reviewOpen = shallowRef(false);
@@ -16,7 +16,11 @@ export function useFlightSimulator(container: Ref<HTMLElement | null>) {
   const lifecycle = new AbortController(), keys = new Set<string>();
   const touch: FlightInput = { pitch: 0, roll: 0, yaw: 0 };
 
-  function publish() { flight.value = { ...state }; session.ground = scene?.groundHeight ?? null; }
+  function publish() {
+    flight.value = { ...state };
+    session.ground = scene?.groundHeight ?? null;
+    session.imageryReady = scene?.imageryReady ?? false;
+  }
   function clearInput() { keys.clear(); touch.pitch = 0; touch.roll = 0; touch.yaw = 0; accumulator = 0; }
   function notify(message: string) {
     if (destroyed || performance.now() - lastNotice < 1800) return;
@@ -26,8 +30,8 @@ export function useFlightSimulator(container: Ref<HTMLElement | null>) {
   function pause() { session.running = false; clearInput(); publish(); }
   function setView(view: FlightView) {
     if (!['chase', 'cockpit', 'orbit'].includes(view)) throw new Error('未知视角');
-    if (view === 'orbit') { pause(); notify('自由观察已暂停飞行。拖动绕飞机旋转，滚轮靠近或远离飞机。'); }
-    session.view = view; scene?.setView(view, state);
+    if (view === 'orbit') pause();
+    session.view = view; scene?.setView(view, state, !session.started);
   }
   function recordTrack(force = false) {
     if (state.elapsed === lastTrack || (!force && state.elapsed - lastTrack < 1)) return;
@@ -44,12 +48,12 @@ export function useFlightSimulator(container: Ref<HTMLElement | null>) {
   function reset(region: RegionId = state.region) {
     const assist = state.assist;
     state = createFlight(region); state.assist = assist;
-    session.started = false; session.running = false; track.value = []; lastTrack = -1;
+    session.started = false; session.running = false; session.message = ''; track.value = []; lastTrack = -1;
     resetCourseStats();
-    clearInput(); scene?.resetGround(); scene?.update(state, {}, 0); setView('chase'); publish();
+    clearInput(); scene?.resetGround(); setView('chase'); publish();
   }
   function start() {
-    if (!session.ready) return false;
+    if (!session.ready || (session.started && !state.crashed)) return false;
     if (state.crashed) reset();
     resetCourseStats();
     session.started = true; session.running = true;
@@ -100,7 +104,7 @@ export function useFlightSimulator(container: Ref<HTMLElement | null>) {
       }
       recordTrack();
     }
-    scene?.update(state, input, dt);
+    scene?.update(state, input, dt, !session.started);
     // 飞行与镜头逐帧更新，Vue 仪表每秒同步十次，避免深度追踪三维对象。
     if (now - lastHud > 100) { publish(); lastHud = now; }
     raf = requestAnimationFrame(frame);
@@ -153,7 +157,7 @@ export function useFlightSimulator(container: Ref<HTMLElement | null>) {
       if (['Space', 'KeyV', 'KeyR', 'KeyH'].includes(event.code)) {
         if (event.repeat) return;
         if (event.code === 'Space') state.crashed || !session.started ? start() : togglePause();
-        if (event.code === 'KeyV') { const views: FlightView[] = ['chase', 'cockpit', 'orbit']; setView(views[(views.indexOf(session.view) + 1) % 3]); }
+        if (event.code === 'KeyV' && session.ready) { const views: FlightView[] = ['chase', 'cockpit', 'orbit']; setView(views[(views.indexOf(session.view) + 1) % 3]); }
         if (event.code === 'KeyR') reset();
         if (event.code === 'KeyH') showHelp();
         return;

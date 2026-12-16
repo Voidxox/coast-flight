@@ -4,6 +4,8 @@ export interface FlightState { region: RegionId; lon: number; lat: number; altit
 export interface FlightInput { pitch?: number; roll?: number; yaw?: number; throttle?: number }
 export interface TrackPoint { lon: number; lat: number; altitude: number; elapsed?: number }
 export type Vec3 = [number, number, number];
+export interface GroundGrid { lon: number; lat: number; points: readonly { height: number }[] }
+export const GRID_RADIUS = 16, GRID_STEP = .0004;
 export const DEG = Math.PI / 180;
 export const REGIONS = {
   // 天府广场，成都市中心城区，地面海拔约 500 m，低空可看清街道肌理。
@@ -33,6 +35,20 @@ export const COURSES: Record<RegionId, Course> = {
   jinjiang: { title: '锦江沿岸预演', objective: '沿锦江保持海拔不低于 620 m、离地不低于 80 m，向东北飞出不少于 2 km。', minAltitude: 620, minAgl: 80, minDistance: 2000 },
 };
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+// 同一批高程样本由南到北逐行排列。区域外或相邻点缺失时保持未知，不拿远处的高度判触地。
+export function groundAt(grid: GroundGrid, lon: number, lat: number): number | null {
+  const x = (lon - grid.lon) / GRID_STEP + GRID_RADIUS;
+  const y = (lat - grid.lat) / GRID_STEP + GRID_RADIUS;
+  const width = 2 * GRID_RADIUS + 1;
+  if (x < 0 || y < 0 || x >= width - 1 || y >= width - 1) return null;
+  const index = Math.floor(y) * width + Math.floor(x);
+  const dx = x - Math.floor(x), dy = y - Math.floor(y);
+  const p = grid.points;
+  const south = p[index].height * (1 - dx) + p[index + 1].height * dx;
+  const north = p[index + width].height * (1 - dx) + p[index + width + 1].height * dx;
+  const height = south * (1 - dy) + north * dy;
+  return Number.isFinite(height) ? height : null;
+}
 export function createFlight(region: RegionId = 'tianfu'): FlightState {
   if (!Object.hasOwn(REGIONS, region)) throw new Error('未知空域');
   const r = REGIONS[region];
@@ -91,7 +107,7 @@ export function evaluateCourse(course: Course, sample: { crashed: boolean; dista
   if (sample.distance < course.minDistance) reasons.push(`航程不足 ${(course.minDistance / 1000).toFixed(1)} km`);
   return {
     passed: reasons.length === 0,
-    reasons: reasons.length ? reasons : ['完成最低航程，未触地，高度保持符合课目要求'],
+    reasons: reasons.length ? reasons : [sample.minAglSeen === null ? '航程与海拔达标，未获取离地高度' : '完成最低航程，未触地，高度保持符合课目要求'],
     minAltitudeSeen: sample.minAltitudeSeen,
     minAglSeen: sample.minAglSeen,
     distance: sample.distance,
