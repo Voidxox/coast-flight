@@ -90,18 +90,28 @@ function updateMiniMap() {
     const points = track.value;
     if (showTrack.value && points.length > 1) {
       const stride = Math.max(1, Math.ceil(points.length / 500));
-      ctx.strokeStyle = '#f0c785'; ctx.lineWidth = 2; ctx.beginPath();
+      const coords: [number, number][] = [];
       for (let i = 0; i < points.length; i += stride) {
         const m = mercator(points[i].lon, points[i].lat, z);
-        const x = m.x - center.x + width / 2, y = m.y - center.y + height / 2;
-        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        coords.push([m.x - center.x + width / 2, m.y - center.y + height / 2]);
       }
       if ((points.length - 1) % stride !== 0) {
         const last = points[points.length - 1];
         const m = mercator(last.lon, last.lat, z);
-        ctx.lineTo(m.x - center.x + width / 2, m.y - center.y + height / 2);
+        coords.push([m.x - center.x + width / 2, m.y - center.y + height / 2]);
       }
-      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const trace = () => {
+        ctx.beginPath();
+        coords.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      };
+      ctx.strokeStyle = 'rgba(10, 16, 25, 0.72)'; ctx.lineWidth = 4; trace(); ctx.stroke();
+      ctx.strokeStyle = '#e6ae53'; ctx.lineWidth = 2; trace(); ctx.stroke();
+      ctx.fillStyle = '#58c9a5';
+      ctx.beginPath();
+      ctx.arc(coords[0][0], coords[0][1], 2.8, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
   mapScaleWidth.value = `${1000 / (40075016.686 * Math.cos(flight.value.lat * DEG) / (256 * 2 ** z))}px`;
@@ -252,7 +262,11 @@ onBeforeUnmount(() => {
         </div>
         <canvas id="track-canvas" ref="trackCanvas" width="480" height="300" aria-label="已飞行航迹"></canvas>
         <span class="north-label">N ↑</span>
-        <div class="mini-plane" aria-hidden="true" :style="planeStyle">▲</div>
+        <div class="mini-plane" aria-hidden="true" :style="planeStyle">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 2.5 14.3 10l6.2 3.2v1.9l-6.2-1.4v4.4l2.4 1.8v1.4L12 20l-4.7 1.3v-1.4l2.4-1.8v-4.4l-6.2 1.4v-1.9L9.7 10 12 2.5Z" fill="currentColor" stroke="#070d16" stroke-width="1" stroke-linejoin="round"/>
+          </svg>
+        </div>
         <span class="map-scale" :style="{ width: mapScaleWidth }">1 km</span>
       </div>
       <div class="coordinates"><span>{{ coordinates }}</span><span>WGS84</span></div>
@@ -268,7 +282,7 @@ onBeforeUnmount(() => {
         <button v-if="session.started && !flight.crashed" class="secondary-button" type="button" :disabled="!session.ready" @click="togglePause">{{ session.running ? '暂停' : '继续' }}</button>
         <button v-else class="secondary-button" type="button" :disabled="!session.ready" @click="start">{{ flight.crashed ? '重新开始' : '开始课目' }}</button>
         <button class="secondary-button" type="button" title="返回课目设置 R" @click="reset()">{{ session.started ? '重新选课' : '返回选课' }}</button>
-        <button v-if="session.started" class="secondary-button" type="button" :disabled="track.length < 2" @click="showReview">课目讲评</button>
+        <button v-if="session.started" class="secondary-button" :class="{ 'review-ready': flight.distance >= course.minDistance && !flight.crashed }" type="button" :disabled="track.length < 2" @click="showReview">课目讲评</button>
       </div>
     </div>
     <a class="attribution" href="https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer" target="_blank" rel="noreferrer">地形 © Esri</a>
@@ -281,27 +295,45 @@ onBeforeUnmount(() => {
     </div>
     <div class="toast" role="status" :hidden="!session.message">{{ session.message }}</div>
     <div class="fatal glass" role="alert" :hidden="!session.error">
+      <div class="fatal-badge">SIGNAL LOST</div>
       <h2>暂时无法进入空域</h2>
       <p>{{ session.error }}</p>
       <button class="primary-button" type="button" @click="connect">重新连接</button>
     </div>
 
-    <dialog ref="helpDialog" @close="closeHelp">
-      <div class="dialog-heading"><span class="eyebrow">操作手册</span><button class="icon-button" type="button" aria-label="关闭操作说明" @click="closeHelp">×</button></div>
-      <h2>成都低空预演</h2>
-      <p>{{ course.objective }}</p>
-      <div class="help-grid">
-        <span><kbd>W</kbd> / <kbd>S</kbd></span><span>抬头 / 低头</span>
-        <span><kbd>A</kbd> / <kbd>D</kbd></span><span>向左 / 向右滚转</span>
-        <span><kbd>Q</kbd> / <kbd>E</kbd></span><span>方向舵左 / 右</span>
-        <span><kbd>+</kbd> / <kbd>−</kbd></span><span>增加 / 减少油门</span>
-        <span><kbd>空格</kbd></span><span>暂停 / 继续</span>
-        <span><kbd>V</kbd></span><span>切换视角</span>
-        <span><kbd>R</kbd></span><span>返回选课并清空本次航迹</span>
-        <span><kbd>H</kbd></span><span>显示操作说明</span>
+    <dialog ref="helpDialog" class="help-dialog" @close="closeHelp">
+      <header class="help-hd">
+        <div>
+          <span class="eyebrow">操作手册</span>
+          <h2>成都低空预演 · {{ region.name }}</h2>
+        </div>
+        <button class="icon-button" type="button" aria-label="关闭操作说明" @click="closeHelp">×</button>
+      </header>
+      <div class="help-body">
+        <p class="help-objective">{{ course.objective }}</p>
+        <div class="help-sections">
+          <div class="help-group">
+            <h3>飞行操纵</h3>
+            <ul class="help-list">
+              <li><span>抬头 / 低头</span><span class="help-keys"><kbd>W</kbd>/<kbd>S</kbd></span></li>
+              <li><span>向左 / 向右滚转</span><span class="help-keys"><kbd>A</kbd>/<kbd>D</kbd></span></li>
+              <li><span>方向舵左 / 右</span><span class="help-keys"><kbd>Q</kbd>/<kbd>E</kbd></span></li>
+              <li><span>增加 / 减少油门</span><span class="help-keys"><kbd>+</kbd>/<kbd>−</kbd></span></li>
+            </ul>
+          </div>
+          <div class="help-group">
+            <h3>视角与课目</h3>
+            <ul class="help-list">
+              <li><span>暂停 / 继续</span><span class="help-keys"><kbd>空格</kbd></span></li>
+              <li><span>切换视角</span><span class="help-keys"><kbd>V</kbd></span></li>
+              <li><span>返回选课并重置</span><span class="help-keys"><kbd>R</kbd></span></li>
+              <li><span>显示操作说明</span><span class="help-keys"><kbd>H</kbd></span></li>
+            </ul>
+          </div>
+        </div>
+        <p class="help-notes">自由观察会暂停飞行：拖动绕飞机旋转，滚轮靠近或远离飞机。触屏使用左下摇杆、方向按钮和油门滑块。卫星影像与地形需联网，离地高度未知时显示「—」。建筑为局部估算模型，不参与碰撞或评分。</p>
+        <button class="primary-button" type="button" @click="closeHelp">明白了</button>
       </div>
-      <p class="muted">自由观察会暂停飞行：拖动绕飞机旋转，滚轮靠近或远离飞机。触屏使用左下摇杆、方向按钮和油门滑块。卫星影像与地形需联网，离地高度未知时显示「—」。建筑为局部估算模型，不参与碰撞或评分。</p>
-      <button class="primary-button" type="button" @click="closeHelp">明白了</button>
     </dialog>
     <FlightReview v-if="reviewOpen" :course="course" :verdict="verdict" :track="track"
       @close="reviewOpen = false" @export="exportTrack"/>
