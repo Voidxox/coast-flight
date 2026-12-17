@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { COURSES, DEG, REGIONS, clamp, evaluateCourse, trackGeoJSON, type FlightView } from '../../engine/flight';
-import { mercator } from '../../engine/trackMap';
+import { STREETS, mercator } from '../../engine/trackMap';
 import FlightReview from './FlightReview.vue';
 import CourseBriefing from './CourseBriefing.vue';
 import FlightInstruments from './FlightInstruments.vue';
@@ -15,14 +15,17 @@ const VIEWS: { id: FlightView; no: string; label: string }[] = [
 
 const globe = useTemplateRef<HTMLElement>('globe');
 const {
-  flight, track, session, helpOpen, reviewOpen,
-  start, togglePause, reset, setView, setThrottle, setAssist, setTouch,
-  showHelp, showReview, connect, notify,
+  flight, track, session, pressed, progress, helpOpen, reviewOpen,
+  start, togglePause, reset, setView, setWeather, toggleGuides, toggleMute,
+  setThrottle, setAssist, setTouch, showHelp, showReview, connect, notify,
 } = useFlightSimulator(globe);
 
 const showTrack = ref(true);
+const headingUp = ref(false);
+const streetsUrl = `${import.meta.env.BASE_URL}assets/chengdu-streets.webp`;
 const mapTiles = ref<{ tx: number; ty: number; src: string; left: string; top: string }[]>([]);
 const tileLayerStyle = ref({ transform: 'translate(0px, 0px)' });
+const streetsStyle = ref({ left: '0px', top: '0px', width: '0px', height: '0px' });
 const mapScaleWidth = ref('55px');
 const knobTransform = ref('none');
 const fullscreenLabel = ref('进入全屏');
@@ -52,11 +55,18 @@ const statusText = computed(() => {
   if (!session.imageryReady) return '卫星影像加载中';
   return session.running ? '课目进行中' : '场景就绪';
 });
-const planeStyle = computed(() => ({ transform: `translate(-50%, -50%) rotate(${flight.value.heading / DEG}deg)` }));
+const mapStageStyle = computed(() => ({
+  transform: headingUp.value ? `rotate(${-flight.value.heading / DEG}deg)` : 'none',
+}));
+const planeStyle = computed(() => ({
+  transform: `translate(-50%, -50%) rotate(${headingUp.value ? 0 : flight.value.heading / DEG}deg)`,
+}));
 const coordinates = computed(() => `${flight.value.lat.toFixed(4)}° N / ${flight.value.lon.toFixed(4)}° E`);
 
 function closeHelp() { helpOpen.value = false; }
-// 小地图用图层平移代替每帧改 9 张瓦片 left/top；画布尺寸不变时不清 GPU 缓冲。
+function toggleHeadingUp() { headingUp.value = !headingUp.value; }
+
+// 小地图用图层平移代替每帧改 9 张瓦片 left/top，并内嵌本地街区底图作为加载/离线托底。
 function updateMiniMap() {
   const container = miniMap.value;
   if (!container || !session.started || !container.clientWidth) return;
@@ -68,6 +78,14 @@ function updateMiniMap() {
   };
   if (cache !== tileCacheKey) {
     tileCacheKey = cache;
+    const nw = mercator(STREETS.west, STREETS.north, z);
+    const se = mercator(STREETS.east, STREETS.south, z);
+    streetsStyle.value = {
+      left: `${nw.x - tx * 256}px`,
+      top: `${nw.y - ty * 256}px`,
+      width: `${se.x - nw.x}px`,
+      height: `${se.y - nw.y}px`,
+    };
     const tiles = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       tiles.push({
@@ -236,6 +254,15 @@ onBeforeUnmount(() => {
       </div>
       <div class="top-actions">
         <span class="status-label" role="status" :class="{ active: session.ready && session.imageryReady && session.ground !== null && (!session.started || session.running) }">{{ statusText }}</span>
+        <button v-if="session.started" class="icon-button" :class="{ active: session.guides }" type="button"
+          :aria-pressed="session.guides" aria-label="空间引导" title="空间引导与地标 G" @click="toggleGuides">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3"/><circle cx="12" cy="12" r="5"/></svg>
+        </button>
+        <button class="icon-button" :class="{ active: !session.muted }" type="button"
+          :aria-pressed="!session.muted" :aria-label="session.muted ? '开启音效' : '静音'" :title="session.muted ? '开启音效 M' : '静音 M'" @click="toggleMute">
+          <svg v-if="!session.muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6 6.5 9.5H3v5h3.5L11 18V6Zm4.5 2.8a4.5 4.5 0 0 1 0 6.4m2.8-9.2a8.5 8.5 0 0 1 0 12"/></svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6 6.5 9.5H3v5h3.5L11 18V6Zm5 4 5 5m0-5-5 5"/></svg>
+        </button>
         <button class="help-button" type="button" aria-label="打开操作说明" title="操作说明 H" @click="showHelp">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M8 15h8"/></svg>
           <span>操作说明</span>
@@ -250,21 +277,26 @@ onBeforeUnmount(() => {
     </header>
 
     <CourseBriefing v-if="briefing" :region="flight.region" :ready="session.ready" :assist="flight.assist"
-      @select="reset" @assist="setAssist" @start="start" @orbit="setView('orbit')"/>
+      :weather="session.weather" :progress="progress"
+      @select="reset" @assist="setAssist" @weather="setWeather" @start="start" @orbit="setView('orbit')"/>
     <FlightInstruments v-if="session.started" :flight="flight" :ground="session.ground" :running="session.running"
       :orbit="session.view === 'orbit'" @throttle="setThrottle"/>
 
     <aside v-show="session.started" class="navigation glass" aria-label="态势导航">
       <header><strong>航迹地图</strong><button class="text-button" type="button" :aria-pressed="showTrack" @click="toggleTrack">航迹 {{ showTrack ? '开' : '关' }}</button></header>
       <div class="mini-map" ref="miniMap">
-        <div id="map-tiles" :style="tileLayerStyle">
-          <img v-for="tile in mapTiles" :key="`${tile.tx}:${tile.ty}`" alt="" draggable="false" decoding="async" :src="tile.src" :style="{ left: tile.left, top: tile.top }" @error="hideTile">
+        <div class="mini-map-stage" :style="mapStageStyle">
+          <div id="map-tiles" :style="tileLayerStyle">
+            <img class="map-streets" :src="streetsUrl" :style="streetsStyle" alt="" draggable="false">
+            <img v-for="tile in mapTiles" :key="`${tile.tx}:${tile.ty}`" alt="" draggable="false" decoding="async" :src="tile.src" :style="{ left: tile.left, top: tile.top }" @error="hideTile">
+          </div>
+          <canvas id="track-canvas" ref="trackCanvas" width="480" height="300" aria-label="已飞行航迹"></canvas>
         </div>
-        <canvas id="track-canvas" ref="trackCanvas" width="480" height="300" aria-label="已飞行航迹"></canvas>
-        <span class="north-label">N ↑</span>
+        <span class="north-label" role="button" tabindex="0" :title="headingUp ? '切换为北向上' : '切换为机头向上'"
+          @click="toggleHeadingUp" @keydown.enter.prevent="toggleHeadingUp">{{ headingUp ? 'HDG ↑' : 'N ↑' }}</span>
         <div class="mini-plane" aria-hidden="true" :style="planeStyle">
           <svg viewBox="0 0 24 24">
-            <path d="M12 2.5 14.3 10l6.2 3.2v1.9l-6.2-1.4v4.4l2.4 1.8v1.4L12 20l-4.7 1.3v-1.4l2.4-1.8v-4.4l-6.2 1.4v-1.9L9.7 10 12 2.5Z" fill="currentColor" stroke="#070d16" stroke-width="1" stroke-linejoin="round"/>
+            <path d="M12 2.5 14.3 10l6.2 3.2v1.9l-6.2-1.4v4.4l2.4 1.8v1.4L12 20l-4.7 1.3v-1.4l2.4-1.8v-4.4l-6.2 1.4v-1.9L9.7 10 12 2.5Z" fill="currentColor" stroke="#0d131d" stroke-width="1" stroke-linejoin="round"/>
           </svg>
         </div>
         <span class="map-scale" :style="{ width: mapScaleWidth }">1 km</span>
@@ -277,7 +309,12 @@ onBeforeUnmount(() => {
         <button v-for="item in VIEWS" :key="item.id" type="button" :class="{ active: session.view === item.id }" :aria-pressed="session.view === item.id" @click="setView(item.id)"><span>{{ item.no }}</span> {{ item.label }}</button>
       </div>
       <div v-if="!session.started && session.view === 'orbit'" class="key-hints">拖动旋转 · 滚轮或双指缩放</div>
-      <div v-if="session.started && session.view !== 'orbit'" class="key-hints"><span><kbd>W</kbd><kbd>S</kbd> 俯仰</span><span><kbd>A</kbd><kbd>D</kbd> 滚转</span><span><kbd>Q</kbd><kbd>E</kbd> 转向</span><span><kbd>空格</kbd> 暂停</span></div>
+      <div v-if="session.started && session.view !== 'orbit'" class="key-hints">
+        <span><kbd :class="{ active: pressed.KeyW || pressed.ArrowUp }">W</kbd><kbd :class="{ active: pressed.KeyS || pressed.ArrowDown }">S</kbd> 俯仰</span>
+        <span><kbd :class="{ active: pressed.KeyA || pressed.ArrowLeft }">A</kbd><kbd :class="{ active: pressed.KeyD || pressed.ArrowRight }">D</kbd> 滚转</span>
+        <span><kbd :class="{ active: pressed.KeyQ }">Q</kbd><kbd :class="{ active: pressed.KeyE }">E</kbd> 转向</span>
+        <span><kbd>空格</kbd> 暂停</span>
+      </div>
       <div class="session-controls">
         <button v-if="session.started && !flight.crashed" class="secondary-button" type="button" :disabled="!session.ready" @click="togglePause">{{ session.running ? '暂停' : '继续' }}</button>
         <button v-else class="secondary-button" type="button" :disabled="!session.ready" @click="start">{{ flight.crashed ? '重新开始' : '开始课目' }}</button>
@@ -322,16 +359,16 @@ onBeforeUnmount(() => {
             </ul>
           </div>
           <div class="help-group">
-            <h3>视角与课目</h3>
+            <h3>视角与辅助</h3>
             <ul class="help-list">
               <li><span>暂停 / 继续</span><span class="help-keys"><kbd>空格</kbd></span></li>
               <li><span>切换视角</span><span class="help-keys"><kbd>V</kbd></span></li>
-              <li><span>返回选课并重置</span><span class="help-keys"><kbd>R</kbd></span></li>
-              <li><span>显示操作说明</span><span class="help-keys"><kbd>H</kbd></span></li>
+              <li><span>空间引导 / 音效</span><span class="help-keys"><kbd>G</kbd>/<kbd>M</kbd></span></li>
+              <li><span>返回选课 / 帮助</span><span class="help-keys"><kbd>R</kbd>/<kbd>H</kbd></span></li>
             </ul>
           </div>
         </div>
-        <p class="help-notes">自由观察会暂停飞行：拖动绕飞机旋转，滚轮靠近或远离飞机。触屏使用左下摇杆、方向按钮和油门滑块。卫星影像与地形需联网，离地高度未知时显示「—」。建筑为局部估算模型，不参与碰撞或评分。</p>
+        <p class="help-notes">自由观察会暂停飞行：拖动绕飞机旋转，滚轮靠近或远离飞机。点击小地图右上角可在「北向上 / 机头向上」间切换。触屏使用左下摇杆、方向按钮和油门滑块。卫星影像与地形需联网，离地高度未知时显示「—」。建筑为局部估算模型，不参与碰撞或评分。</p>
         <button class="primary-button" type="button" @click="closeHelp">明白了</button>
       </div>
     </dialog>

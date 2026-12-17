@@ -21,7 +21,15 @@ const compass = computed(() => {
   return ticks;
 });
 const marks = Array.from({ length: 17 }, (_, n) => 80 - n * 10);
+const bankTicks = [-60, -45, -30, -15, 0, 15, 30, 45, 60];
+const rollDeg = computed(() => clamp(props.flight.roll / DEG, -65, 65));
 const ladder = computed(() => `rotate(${-props.flight.roll / DEG}deg) translateY(${props.flight.pitch / DEG * 3.3}px)`);
+// 航迹矢量标（FPV）：反映低速下沉或大坡度转弯时真实飞行路径相对机头基准的垂向偏移。
+const fpvY = computed(() => {
+  const horiz = Math.max(1, props.flight.speed * Math.cos(props.flight.pitch));
+  const pathAngle = Math.atan2(props.flight.verticalSpeed, horiz);
+  return clamp((props.flight.pitch - pathAngle) / DEG * 3.3, -44, 44);
+});
 const agl = computed(() => props.ground === null ? null : Math.max(0, props.flight.altitude - props.ground));
 const throttle = computed(() => Math.round(props.flight.throttle * 100));
 const progress = computed(() => clamp(100 * props.flight.distance / course.value.minDistance, 0, 100));
@@ -61,16 +69,33 @@ const warning = computed(() => {
         <strong>{{ Math.round(flight.speed * 3.6) }}</strong>
         <small class="sub">M {{ (flight.speed / 340).toFixed(2) }}</small>
       </div>
-      <div class="attitude" aria-label="姿态仪">
-        <div class="ladder" :style="{ transform: ladder }">
-          <div v-for="mark in marks" :key="mark" :style="{ top: -mark * 3.3 + 'px' }" :class="{ below: mark < 0, zero: mark === 0 }">
-            {{ mark }}<i></i><i></i>{{ mark }}
-          </div>
-        </div>
-        <svg viewBox="0 0 84 16" aria-hidden="true">
-          <path d="M2 7h27l6 6M82 7H55l-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/>
-          <circle cx="42" cy="7" r="2.2" fill="currentColor"/>
+      <div class="attitude-wrap">
+        <svg class="bank-arc" viewBox="-74 -76 148 36" aria-hidden="true">
+          <path d="M-57 -33 A66 66 0 0 1 57 -33" fill="none" stroke="rgba(236, 242, 248, 0.36)" stroke-width="1"/>
+          <line v-for="deg in bankTicks" :key="deg"
+            :x1="Math.sin(deg * Math.PI / 180) * 66" :y1="-Math.cos(deg * Math.PI / 180) * 66"
+            :x2="Math.sin(deg * Math.PI / 180) * (deg % 30 === 0 ? 73 : 70)"
+            :y2="-Math.cos(deg * Math.PI / 180) * (deg % 30 === 0 ? 73 : 70)"
+            :stroke="deg === 0 ? '#e6ae53' : 'rgba(236, 242, 248, 0.68)'" :stroke-width="deg === 0 ? 1.6 : 1"/>
+          <g :transform="`rotate(${-rollDeg})`">
+            <polygon points="0,-64 -3.6,-58 3.6,-58" fill="#f2c574"/>
+          </g>
         </svg>
+        <div class="attitude" aria-label="姿态仪">
+          <div class="ladder" :style="{ transform: ladder }">
+            <div v-for="mark in marks" :key="mark" :style="{ top: -mark * 3.3 + 'px' }" :class="{ below: mark < 0, zero: mark === 0 }">
+              {{ mark }}<i></i><i></i>{{ mark }}
+            </div>
+          </div>
+          <svg class="fpv" viewBox="0 0 36 22" :style="{ transform: `translate(-50%, calc(-50% + ${fpvY.toFixed(1)}px))` }" aria-hidden="true">
+            <circle cx="18" cy="13" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M5 13h8.5M22.5 13H31M18 8.5V4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <svg class="datum" viewBox="0 0 84 16" aria-hidden="true">
+            <path d="M2 7h27l6 6M82 7H55l-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"/>
+            <circle cx="42" cy="7" r="2.2" fill="currentColor"/>
+          </svg>
+        </div>
       </div>
       <div class="tape alt" :class="{ alert: altLow }">
         <span>海拔 <small>m</small></span>
@@ -229,6 +254,18 @@ const warning = computed(() => {
   color: rgba(230, 238, 246, 0.9);
 }
 
+.attitude-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.bank-arc {
+  width: 146px;
+  height: 36px;
+  margin-bottom: 2px;
+  filter: drop-shadow(0 1px 2px rgba(6, 12, 20, 0.85));
+}
 .attitude {
   width: 204px;
   height: 162px;
@@ -250,21 +287,30 @@ const warning = computed(() => {
   align-items: center;
   gap: 7px;
   font: 500 11px var(--mono);
-  color: rgba(242, 248, 255, 0.92);
+  color: rgba(242, 248, 255, 0.9);
   transform: translate(-50%, -50%);
 }
 .ladder i {
   width: 28px;
   height: 5px;
-  border: 1px solid rgba(242, 248, 255, 0.85);
+  border: 1px solid rgba(242, 248, 255, 0.82);
   border-width: 0 0 1px 1px;
   filter: drop-shadow(0 1px 2px rgba(4, 10, 18, 0.85));
 }
 .ladder i + i { transform: scaleX(-1); margin-left: 19px }
-.ladder .zero i { width: 42px; height: 1px; border-color: rgba(255, 255, 255, 0.95) }
+.ladder .zero i { width: 42px; height: 1px; border-color: rgba(255, 255, 255, 0.94) }
 .ladder .zero i + i { margin-left: 50px }
-.ladder .below i { border-bottom-style: dashed; opacity: .78 }
-.attitude svg {
+.ladder .below i { border-bottom-style: dashed; opacity: .76 }
+.fpv {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  color: rgba(88, 201, 165, 0.92);
+  filter: drop-shadow(0 1px 3px rgba(4, 10, 18, 0.92));
+  transition: transform .1s linear;
+}
+.datum {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -280,7 +326,7 @@ const warning = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(9, 16, 26, 0.82);
+  background: rgba(15, 22, 33, 0.82);
   border: 1px solid var(--line-strong);
   backdrop-filter: blur(12px);
   color: var(--ink);
@@ -288,9 +334,9 @@ const warning = computed(() => {
   padding: 7px 14px;
   font-size: 13px;
   font-weight: 500;
-  letter-spacing: .08em;
+  letter-spacing: .06em;
   white-space: nowrap;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
 }
 .warn-dot {
   width: 6px;
@@ -300,14 +346,14 @@ const warning = computed(() => {
 }
 .warning.caution {
   color: var(--amber-hi);
-  border-color: rgba(245, 179, 53, 0.55);
-  background: rgba(26, 20, 10, 0.86);
+  border-color: rgba(230, 174, 83, 0.55);
+  background: rgba(28, 23, 14, 0.86);
 }
 .warning.caution .warn-dot { background: var(--amber); box-shadow: 0 0 8px var(--amber) }
 .warning.critical {
-  color: #ffb1ac;
-  border-color: rgba(242, 108, 100, 0.65);
-  background: rgba(34, 12, 14, 0.88);
+  color: #f4aca6;
+  border-color: rgba(228, 124, 116, 0.62);
+  background: rgba(34, 16, 18, 0.88);
 }
 .warning.critical .warn-dot { background: var(--ended); box-shadow: 0 0 8px var(--ended) }
 
@@ -330,17 +376,17 @@ const warning = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  letter-spacing: .08em;
+  letter-spacing: .06em;
 }
 .met-tag {
   font-style: normal;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--live);
   background: var(--live-soft);
-  padding: 1px 5px;
-  border-radius: 2px;
-  letter-spacing: .04em;
+  padding: 1px 6px;
+  border-radius: 3px;
+  letter-spacing: .03em;
 }
 .telemetry strong, dd { color: var(--ink); font: 500 19px/1 var(--digits); font-variant-numeric: tabular-nums }
 .telemetry small { color: var(--muted); font: 400 12px var(--font) }
@@ -367,7 +413,7 @@ dl {
   padding: 11px 0;
   border-block: 1px solid var(--line);
 }
-dt { font-size: 11px; letter-spacing: .08em; color: var(--muted) }
+dt { font-size: 11px; letter-spacing: .06em; color: var(--muted) }
 dd { margin: 6px 0 0; font-size: 21px }
 .val-warn dd { color: var(--amber-hi) }
 .val-crit dd { color: var(--ended) }
@@ -453,9 +499,11 @@ dd { margin: 6px 0 0; font-size: 21px }
   .tape { width: 76px; font-size: 10.5px }
   .tape strong { font-size: 27px; padding: 3px 6px }
   .tape small, .tape .sub { font-size: 10px }
+  .bank-arc { width: 112px; height: 28px; margin-bottom: 0 }
   .attitude { width: min(162px, 42vw); height: 126px }
   .ladder { scale: .78 }
-  .attitude svg { width: 58px }
+  .datum { width: 58px }
+  .fpv { width: 26px }
   .warning { font-size: 12px; top: 19.5%; padding: 5px 11px }
   .telemetry { width: 182px; padding: 10px 12px 8px; font-size: 10.5px }
   dl { margin: 8px 0 7px; padding: 7px 0 }
@@ -468,7 +516,7 @@ dd { margin: 6px 0 0; font-size: 21px }
 }
 @media (max-height: 625px) and (min-aspect-ratio: 1.12) {
   .heading { top: 50px }
-  .scale { display: none }
+  .scale, .bank-arc { display: none }
   .readouts { top: 39% }
   .attitude { height: 96px }
   .warning { top: 21% }
@@ -477,7 +525,7 @@ dd { margin: 6px 0 0; font-size: 21px }
   dl { margin: 6px 0; padding: 5px 0 }
 }
 @media (max-height: 740px) and (max-aspect-ratio: 1.12) {
-  .scale { display: none }
+  .scale, .bank-arc { display: none }
   .readouts { top: 30% }
   .telemetry { padding: 8px 10px 5px; right: var(--edge); width: 47% }
   .telemetry dl { margin: 5px 0; padding: 4px 0; border-bottom: none }

@@ -217,6 +217,10 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .icon-button:active, .help-button:active, .secondary-button:active:not(:disabled) {
   transform: translateY(1px);
 }
+.icon-button.active {
+  color: var(--amber-hi);
+  border-color: rgba(230, 174, 83, 0.34);
+}
 
 /* 主操作按钮 */
 .primary-button {
@@ -299,14 +303,20 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   pointer-events: none;
   box-shadow: inset 0 0 18px rgba(4, 10, 18, 0.52);
 }
+.mini-map-stage {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  transition: transform .18s linear;
+}
 #map-tiles { position: absolute; inset: 0; filter: saturate(.72) contrast(1.06) brightness(.78) }
 #map-tiles img { position: absolute; width: 256px; height: 256px; max-width: none }
+#map-tiles .map-streets { max-width: none; opacity: .88 }
 #track-canvas { position: absolute; inset: 0; width: 100%; height: 100% }
 .north-label, .map-scale {
   position: absolute;
   font-family: var(--mono);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-  pointer-events: none;
 }
 .north-label {
   top: 6px;
@@ -314,10 +324,15 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   font-size: 10px;
   letter-spacing: .06em;
   color: rgba(240, 246, 252, 0.9);
-  padding: 1px 5px;
-  border-radius: 2px;
-  background: rgba(6, 12, 20, 0.56);
+  padding: 2px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  background: rgba(10, 16, 25, 0.68);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s, color .15s;
 }
+.north-label:hover { border-color: var(--amber); color: var(--amber-hi) }
 .mini-plane {
   position: absolute;
   left: 50%;
@@ -421,6 +436,14 @@ kbd {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 1px 0 rgba(0, 0, 0, 0.42);
   font: 500 11.5px/1 var(--font);
   color: var(--ink);
+  transition: background .1s, border-color .1s, color .1s, transform .08s;
+}
+kbd.active {
+  background: var(--amber);
+  border-color: var(--amber-hi);
+  color: #161b22;
+  transform: translateY(1px);
+  box-shadow: 0 0 10px rgba(230, 174, 83, 0.42);
 }
 .secondary-button {
   display: inline-flex;
@@ -725,9 +748,19 @@ dialog::backdrop {
   #globe .cesium-credit-logoContainer img { max-height: 13px }
   .attribution { display: none }
 }
+@media (max-width: 520px) {
+  .topbar, .selecting .topbar { left: 12px; right: 12px }
+  .brand { gap: 6px }
+  .brand img { width: 22px }
+  .brand strong { font-size: 13.5px; letter-spacing: .04em }
+  .top-actions { gap: 4px }
+  .status-label { height: 28px; padding: 0 7px; font-size: 10px; gap: 5px; margin-right: 0 }
+  .help-button, .icon-button { min-width: 30px; height: 30px; padding: 0 }
+  .top-actions svg { width: 15px; height: 15px }
+}
 @media (max-width: 380px) {
-  .brand strong { font-size: 13px }
-  .status-label { font-size: 10px; padding: 0 7px }
+  .brand strong { font-size: 12.5px }
+  .status-label { font-size: 9.5px; padding: 0 6px }
   .touch-controls { gap: 4px }
 }
 @media (max-height: 625px) and (min-aspect-ratio: 1.12) {

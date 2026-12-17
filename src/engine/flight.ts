@@ -1,8 +1,11 @@
 export type RegionId = 'tianfu' | 'jingrong' | 'jinjiang';
 export type FlightView = 'chase' | 'cockpit' | 'orbit';
+export type WeatherId = 'sunset' | 'day' | 'mist';
 export interface FlightState { region: RegionId; lon: number; lat: number; altitude: number; heading: number; pitch: number; roll: number; speed: number; throttle: number; assist: boolean; elapsed: number; distance: number; maxAltitude: number; verticalSpeed: number; crashed: boolean }
 export interface FlightInput { pitch?: number; roll?: number; yaw?: number; throttle?: number }
-export interface TrackPoint { lon: number; lat: number; altitude: number; elapsed?: number }
+export interface TrackPoint { lon: number; lat: number; altitude: number; elapsed?: number; speed?: number; agl?: number | null }
+export interface Landmark { name: string; lon: number; lat: number; altitude: number }
+export interface CourseGate { index: number; distance: number; lon: number; lat: number; altitude: number; heading: number }
 export type Vec3 = [number, number, number];
 export interface GroundGrid { lon: number; lat: number; points: readonly { height: number }[] }
 export const GRID_RADIUS = 16, GRID_STEP = .0004;
@@ -34,6 +37,29 @@ export const COURSES: Record<RegionId, Course> = {
   jingrong: { title: '南部新区走廊', objective: '沿天府大道保持海拔不低于 620 m、离地不低于 100 m，向北飞出不少于 2 km。', minAltitude: 620, minAgl: 100, minDistance: 2000 },
   jinjiang: { title: '锦江沿岸预演', objective: '沿锦江保持海拔不低于 620 m、离地不低于 80 m，向东北飞出不少于 2 km。', minAltitude: 620, minAgl: 80, minDistance: 2000 },
 };
+export const WEATHERS: Record<WeatherId, { label: string; desc: string }> = {
+  sunset: { label: '暮色', desc: '低角度暖阳，城区轮廓层次清晰' },
+  day: { label: '晴日', desc: '高能见度日光，视野通透开阔' },
+  mist: { label: '轻雾', desc: '川西盆地轻雾，适合仪表保持练习' },
+};
+export const LANDMARKS: readonly Landmark[] = [
+  { name: '天府广场', lon: 104.0658, lat: 30.6574, altitude: 555 },
+  { name: '339 熊猫塔', lon: 104.0938, lat: 30.6635, altitude: 845 },
+  { name: '春熙路 · 太古里', lon: 104.0815, lat: 30.6537, altitude: 585 },
+  { name: '合江亭', lon: 104.0846, lat: 30.6458, altitude: 548 },
+  { name: '安顺廊桥', lon: 104.0897, lat: 30.6424, altitude: 545 },
+  { name: '交子双子塔', lon: 104.0672, lat: 30.5795, altitude: 735 },
+  { name: '环球中心', lon: 104.0637, lat: 30.5692, altitude: 620 },
+];
+export function courseGates(region: RegionId): CourseGate[] {
+  const r = REGIONS[region];
+  const h = r.heading * DEG;
+  return [700, 1400, 2100].map((distance, index) => {
+    const lat = r.lat + (distance * Math.cos(h)) / 6378137 / DEG;
+    const lon = r.lon + (distance * Math.sin(h)) / (6378137 * Math.cos(r.lat * DEG)) / DEG;
+    return { index: index + 1, distance, lon, lat, altitude: r.altitude, heading: h };
+  });
+}
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 // 同一批高程样本由南到北逐行排列。区域外或相邻点缺失时保持未知，不拿远处的高度判触地。
 export function groundAt(grid: GroundGrid, lon: number, lat: number): number | null {

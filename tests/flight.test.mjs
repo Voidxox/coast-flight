@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createFlight, stepFlight, flightBasis, trackGeoJSON, DEG, COURSES, evaluateCourse } from '../src/engine/flight.ts';
+import { createFlight, stepFlight, flightBasis, trackGeoJSON, DEG, COURSES, REGIONS, WEATHERS, LANDMARKS, courseGates, evaluateCourse } from '../src/engine/flight.ts';
+import { appendSortie, parseFlightLog, summarizeProgress } from '../src/engine/flightLog.ts';
 import { reviewMap } from '../src/engine/trackMap.ts';
 import { groundAt, GRID_RADIUS, GRID_STEP } from '../src/engine/flight.ts';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../public');
@@ -119,4 +120,32 @@ test('极短或重合的航迹采用最大可用图层，坐标与比例尺均�
  assert.deepEqual(map.line[0],{x:map.width/2,y:map.height/2});
  assert.ok(Number.isFinite(map.scale) && map.scale>0);
  assert.ok(map.tiles.every(tile=>tile.src.includes('/tile/16/')));
+});
+
+test('航道门框沿初始航向依次分布，地标与气象预设完整且导出保持三维坐标',()=>{
+ for(const id of Object.keys(REGIONS)){
+  const gates=courseGates(id);
+  assert.equal(gates.length,3);
+  assert.ok(gates[0].distance<gates[1].distance && gates[1].distance<gates[2].distance);
+  assert.ok(gates[0].lat>REGIONS[id].lat);
+ }
+ assert.ok(LANDMARKS.length>=5 && LANDMARKS.every(l=>l.lon>104 && l.lat>30 && l.altitude>400));
+ assert.deepEqual(Object.keys(WEATHERS),['sunset','day','mist']);
+ const rich=[{lon:104.06,lat:30.65,altitude:800,elapsed:0,speed:160,agl:300},{lon:104.07,lat:30.67,altitude:810,elapsed:5,speed:170,agl:310}];
+ const geo=trackGeoJSON(rich,'tianfu');
+ assert.deepEqual(geo.features[0].geometry.coordinates,[[104.06,30.65,800],[104.07,30.67,810]]);
+});
+
+test('飞行日志解析容错、按空域汇总通过状态与最佳航程',()=>{
+ assert.deepEqual(parseFlightLog('not-json'),[]);
+ const fail=evaluateCourse(COURSES.tianfu,{crashed:false,distance:800,minAltitudeSeen:800,minAglSeen:300,altitudeViolated:false,aglViolated:false});
+ const pass=evaluateCourse(COURSES.jingrong,{crashed:false,distance:2450,minAltitudeSeen:760,minAglSeen:260,altitudeViolated:false,aglViolated:false});
+ let records=appendSortie([],'tianfu',fail,8,1000);
+ records=appendSortie(records,'jingrong',pass,15,2000);
+ const roundTrip=parseFlightLog(JSON.stringify(records));
+ assert.equal(roundTrip.length,2);
+ const summary=summarizeProgress(roundTrip);
+ assert.equal(summary.tianfu.passed,false);assert.equal(summary.tianfu.attempts,1);
+ assert.equal(summary.jingrong.passed,true);assert.equal(summary.jingrong.bestDistance,2450);
+ assert.equal(summary.jinjiang.attempts,0);
 });

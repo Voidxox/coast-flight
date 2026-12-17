@@ -1,24 +1,65 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue';
 import type { Course, CourseVerdict, TrackPoint } from '../../engine/flight';
 import { reviewMap } from '../../engine/trackMap';
 
+type MetricId = 'altitude' | 'agl' | 'speed';
+
 const props = defineProps<{ course: Course; verdict: CourseVerdict; track: readonly TrackPoint[] }>();
 const emit = defineEmits<{ close: []; export: [] }>();
-function closeModal() {
-  dialog.value?.close();
-  emit('close');
-}
 
 const dialog = useTemplateRef<HTMLDialogElement>('dialog');
 const missingTile = shallowRef(false);
 const loaded = shallowRef(0);
+const metric = shallowRef<MetricId>('altitude');
+const playing = shallowRef(false);
+const playRate = shallowRef<1 | 2>(1);
 const streetsUrl = `${import.meta.env.BASE_URL}assets/chengdu-streets.webp`;
 const map = computed(() => reviewMap(props.track));
 const path = computed(() => map.value.line.map(pt => `${pt.x.toFixed(2)},${pt.y.toFixed(2)}`).join(' '));
 const last = computed(() => props.track.length - 1);
 const duration = computed(() => props.track[last.value].elapsed ?? 0);
 const time = shallowRef(duration.value);
+const hasAgl = computed(() => props.track.some(p => typeof p.agl === 'number' && Number.isFinite(p.agl)));
+const hasSpeed = computed(() => props.track.some(p => typeof p.speed === 'number' && Number.isFinite(p.speed)));
+
+let raf = 0;
+let lastFrame = 0;
+
+function stopPlayback() {
+  playing.value = false;
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+}
+function closeModal() {
+  stopPlayback();
+  dialog.value?.close();
+  emit('close');
+}
+function togglePlayback() {
+  if (playing.value) { stopPlayback(); return; }
+  if (duration.value <= 0) return;
+  if (time.value >= duration.value - 0.05) time.value = 0;
+  playing.value = true;
+  lastFrame = performance.now();
+  const tick = (now: number) => {
+    if (!playing.value) return;
+    const dt = Math.min((now - lastFrame) / 1000, 0.1);
+    lastFrame = now;
+    const next = time.value + dt * playRate.value;
+    if (next >= duration.value) {
+      time.value = duration.value;
+      stopPlayback();
+      return;
+    }
+    time.value = next;
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+function toggleRate() {
+  playRate.value = playRate.value === 1 ? 2 : 1;
+}
+
 const selected = computed(() => {
   // 长航迹会被稀疏采样，时间轴按实际记录时刻定位，不把点号当成秒数。
   const next = props.track.findIndex(p => (p.elapsed ?? 0) >= time.value);
@@ -27,30 +68,71 @@ const selected = computed(() => {
   return time.value * 2 < (props.track[next].elapsed ?? 0) + (props.track[next - 1].elapsed ?? 0) ? next - 1 : next;
 });
 const point = computed(() => props.track[selected.value]);
-const altDelta = computed(() => Math.round(point.value.altitude - props.course.minAltitude));
+
+// 在航迹地图上标出低于最低海拔或最低离地的越限线段
+const violationSegments = computed(() => {
+  const segs: string[] = [];
+  const line = map.value.line;
+  for (let i = 1; i < props.track.length; i++) {
+    const a = props.track[i - 1], b = props.track[i];
+    const bad = (p: TrackPoint) => p.altitude < props.course.minAltitude || (typeof p.agl === 'number' && p.agl < props.course.minAgl);
+    if (bad(a) || bad(b)) {
+      segs.push(`${line[i - 1].x.toFixed(1)},${line[i - 1].y.toFixed(1)} ${line[i].x.toFixed(1)},${line[i].y.toFixed(1)}`);
+    }
+  }
+  return segs;
+});
+
+const metricMeta = computed(() => {
+  if (metric.value === 'agl') {
+    return {
+      title: '离地回看', unit: 'm', limitLabel: `最低要求 ${props.course.minAgl} m`,
+      limitValue: props.course.minAgl,
+      read: (p: TrackPoint) => (typeof p.agl === 'number' && Number.isFinite(p.agl) ? p.agl : props.course.minAgl),
+    };
+  }
+  if (metric.value === 'speed') {
+    return {
+      title: '空速回看', unit: 'km/h', limitLabel: '低速警戒 306 km/h',
+      limitValue: 306,
+      read: (p: TrackPoint) => (typeof p.speed === 'number' && Number.isFinite(p.speed) ? p.speed * 3.6 : 576),
+    };
+  }
+  return {
+    title: '海拔回看', unit: 'm', limitLabel: `最低要求 ${props.course.minAltitude} m`,
+    limitValue: props.course.minAltitude,
+    read: (p: TrackPoint) => p.altitude,
+  };
+});
+
+const currentVal = computed(() => Math.round(metricMeta.value.read(point.value)));
+const delta = computed(() => Math.round(metricMeta.value.read(point.value) - metricMeta.value.limitValue));
+
 const profile = computed(() => {
-  const altitudes = props.track.map(p => p.altitude);
-  const minAlt = Math.min(props.course.minAltitude, ...altitudes);
-  const maxAlt = Math.max(minAlt + 1, ...altitudes, props.course.minAltitude);
-  const pad = Math.max(24, (maxAlt - minAlt) * 0.16);
-  const floor = Math.floor(minAlt - pad * 0.65);
-  const ceiling = Math.ceil(maxAlt + pad);
-  const y = (altitude: number) => 82 - (altitude - floor) / (ceiling - floor) * 66;
+  const meta = metricMeta.value;
+  const values = props.track.map(p => meta.read(p));
+  const minVal = Math.min(meta.limitValue, ...values);
+  const maxVal = Math.max(minVal + 1, ...values, meta.limitValue);
+  const pad = Math.max(24, (maxVal - minVal) * 0.16);
+  const floor = Math.floor(minVal - pad * 0.65);
+  const ceiling = Math.ceil(maxVal + pad);
+  const y = (val: number) => 82 - (val - floor) / (ceiling - floor) * 66;
   const span = duration.value || 1;
-  const samples = props.track.map(p => ({ x: 10 + (p.elapsed ?? 0) / span * 880, y: y(p.altitude) }));
+  const samples = props.track.map((p, i) => ({ x: 10 + (p.elapsed ?? 0) / span * 880, y: y(values[i]) }));
   const line = samples.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const firstX = samples[0]?.x ?? 10;
   const lastX = samples[samples.length - 1]?.x ?? 890;
   const area = `${firstX.toFixed(1)},92 ${line} ${lastX.toFixed(1)},92`;
   return {
     samples,
-    limit: y(props.course.minAltitude),
+    limit: y(meta.limitValue),
     path: line,
     area,
-    ceiling: Math.round(maxAlt),
-    floor: Math.round(minAlt),
+    ceiling: Math.round(maxVal),
+    floor: Math.round(minVal),
   };
 });
+
 function onTileError(event: Event) {
   missingTile.value = true;
   (event.target as SVGImageElement).style.display = 'none';
@@ -59,10 +141,11 @@ function fmtTime(t: number) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 }
 onMounted(() => dialog.value?.showModal());
+onBeforeUnmount(stopPlayback);
 </script>
 
 <template>
-  <dialog ref="dialog" class="review-dialog" aria-labelledby="review-title" @close="$emit('close')">
+  <dialog ref="dialog" class="review-dialog" aria-labelledby="review-title" @close="stopPlayback(); $emit('close')">
     <header class="review-hd">
       <div>
         <span class="eyebrow">课目讲评</span>
@@ -113,6 +196,7 @@ onMounted(() => dialog.value?.showModal());
           <rect width="100%" height="100%" fill="#071220" opacity=".24"/>
           <polyline :points="path" stroke="#0c131d" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".84"/>
           <polyline :points="path" stroke="#e6ae53" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <polyline v-for="(seg, idx) in violationSegments" :key="idx" :points="seg" stroke="#e47c74" stroke-width="5" stroke-linecap="round" fill="none"/>
           <circle :cx="map.line[0].x" :cy="map.line[0].y" r="8.5" fill="#58c9a5" stroke="#0d131d" stroke-width="3"/>
           <circle :cx="map.line[last].x" :cy="map.line[last].y" r="8.5" fill="#e47c74" stroke="#0d131d" stroke-width="3"/>
           <circle :cx="map.line[selected].x" :cy="map.line[selected].y" r="15" fill="rgba(230, 174, 83, 0.2)" stroke="#f2c574" stroke-width="3"/>
@@ -121,6 +205,7 @@ onMounted(() => dialog.value?.showModal());
         <ul class="review-legend">
           <li><i class="leg-start"></i>起点</li>
           <li><i class="leg-end"></i>终点</li>
+          <li v-if="violationSegments.length"><i class="leg-warn"></i>越限段</li>
         </ul>
         <span class="scale" :style="{ width: map.scale / map.width * 100 + '%' }">{{ map.label }}</span>
         <span class="north">N ↑</span>
@@ -129,15 +214,26 @@ onMounted(() => dialog.value?.showModal());
       <div class="profile">
         <div class="profile-head">
           <label for="review-time">
-            海拔回看
-            <strong>{{ fmtTime(point.elapsed ?? 0) }} · {{ Math.round(point.altitude) }} m</strong>
-            <em class="alt-delta" :class="{ below: altDelta < 0 }">{{ altDelta >= 0 ? '+' : '' }}{{ altDelta }} m</em>
+            {{ metricMeta.title }}
+            <strong>{{ fmtTime(point.elapsed ?? 0) }} · {{ currentVal }} {{ metricMeta.unit }}</strong>
+            <em class="alt-delta" :class="{ below: delta < 0 }">{{ delta >= 0 ? '+' : '' }}{{ delta }} {{ metricMeta.unit }}</em>
           </label>
-          <span class="limit-tag">最低要求 {{ course.minAltitude }} m</span>
+          <div class="profile-tools">
+            <div class="metric-tabs" role="group" aria-label="曲线指标">
+              <button type="button" :aria-pressed="metric === 'altitude'" @click="metric = 'altitude'">海拔</button>
+              <button v-if="hasAgl" type="button" :aria-pressed="metric === 'agl'" @click="metric = 'agl'">离地</button>
+              <button v-if="hasSpeed" type="button" :aria-pressed="metric === 'speed'" @click="metric = 'speed'">空速</button>
+            </div>
+            <button type="button" class="play-btn" :aria-pressed="playing" :disabled="duration <= 0" @click="togglePlayback">
+              {{ playing ? '暂停' : '回放' }}
+            </button>
+            <button type="button" class="rate-btn" :disabled="duration <= 0" title="切换回放倍速" @click="toggleRate">{{ playRate }}×</button>
+          </div>
         </div>
         <div class="plot">
-          <span class="plot-axis top">{{ profile.ceiling }} m</span>
-          <span class="plot-axis bottom">{{ profile.floor }} m</span>
+          <span class="plot-axis top">{{ profile.ceiling }} {{ metricMeta.unit }}</span>
+          <span class="plot-axis bottom">{{ profile.floor }} {{ metricMeta.unit }}</span>
+          <span class="plot-limit-badge">{{ metricMeta.limitLabel }}</span>
           <svg viewBox="0 0 900 92" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <linearGradient id="alt-fill" x1="0" y1="0" x2="0" y2="1">
@@ -153,11 +249,12 @@ onMounted(() => dialog.value?.showModal());
           </svg>
           <i class="profile-point" :style="{ left: profile.samples[selected].x / 9 + '%', top: profile.samples[selected].y / 92 * 100 + '%' }"></i>
           <input id="review-time" v-model.number="time" type="range" min="0" :max="duration" step="any"
-            :aria-valuetext="`${fmtTime(point.elapsed ?? 0)}，海拔 ${Math.round(point.altitude)} 米`">
+            :aria-valuetext="`${fmtTime(point.elapsed ?? 0)}，${metricMeta.title} ${currentVal} ${metricMeta.unit}`"
+            @pointerdown="stopPlayback">
         </div>
         <div class="plot-times" aria-hidden="true">
           <span>00:00</span>
-          <span>拖动曲线定位航迹</span>
+          <span>拖动曲线或点击回放定位航迹</span>
           <span>{{ fmtTime(duration) }}</span>
         </div>
       </div>

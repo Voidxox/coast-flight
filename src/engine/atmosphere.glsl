@@ -1,5 +1,13 @@
 uniform sampler2D colorTexture;
 uniform sampler2D depthTexture;
+uniform vec3 u_sunLocal;
+uniform vec3 u_horizonCool;
+uniform vec3 u_horizonWarm;
+uniform vec3 u_zenith;
+uniform float u_fogDensity;
+uniform float u_warmStrength;
+uniform float u_cloudMix;
+uniform float u_cloudBias;
 in vec2 v_textureCoordinates;
 
 // 用世界坐标投影云层，镜头转动时云与地平线保持一致。
@@ -37,24 +45,25 @@ void main() {
     vec3 up = normalize(czm_viewerPositionWC);
     float elevation = dot(ray, up);
     vec3 east = normalize(cross(vec3(0,0,1),up));
-    vec3 sunlight = normalize(.95 * east + .235 * cross(up,east) + .097 * up);
+    vec3 north = cross(up, east);
+    vec3 sunlight = normalize(u_sunLocal.x * east + u_sunLocal.y * north + u_sunLocal.z * up);
     float sun = clamp(dot(ray, sunlight), 0., 1.);
-    float warm = pow(sun, 6.);
-    vec3 horizon = mix(vec3(.74,.84,.91), vec3(1.,.844,.645), warm);
+    float warm = pow(sun, 6.) * u_warmStrength;
+    vec3 horizon = mix(u_horizonCool, u_horizonWarm, warm);
     if (depth >= 1.) {
-        vec3 sky = mix(horizon, vec3(.071,.29,.555), 1. - exp(-max(elevation - .024, 0.) * 5.65));
-        vec2 plane = vec2(dot(ray,east), dot(ray,cross(up,east))) / (max(elevation,0.) + .058);
+        vec3 sky = mix(horizon, u_zenith, 1. - exp(-max(elevation - .024, 0.) * 5.65));
+        vec2 plane = vec2(dot(ray,east), dot(ray,north)) / (max(elevation,0.) + .058);
         vec2 p = plane * vec2(.98,1.35) + vec2(12.,24.);
-        float body = clouds(p);
+        float body = clouds(p) + u_cloudBias;
         float density = smoothstep(.45,.69,body) * smoothstep(.035,.146,elevation);
         float edge = clamp((body - noise2(p + vec2(.07,.09))) * 2. + .52,0.,1.);
         vec3 cloud = mix(vec3(.74,.795,.857), vec3(1.,.977,.933), edge) + .075 * warm;
-        rgb = mix(sky,cloud,density*.93);
-        rgb += vec3(1.,.8,.52) * (.25*pow(sun,32.) + .65*pow(sun,450.) + .5*smoothstep(.99988,.99997,sun));
+        rgb = mix(sky, cloud, density * u_cloudMix);
+        rgb += u_horizonWarm * u_warmStrength * (.25*pow(sun,32.) + .65*pow(sun,450.) + .5*smoothstep(.99988,.99997,sun));
     } else {
         // 只在远处增加空气散射，避免近景机身、楼体和地面共用一层灰雾。
         float distanceM = length(eye.xyz) / max(eye.w, .0000001);
-        float amount = 1. - exp(-max(0., distanceM - 125.) * .0004);
+        float amount = 1. - exp(-max(0., distanceM - 125.) * u_fogDensity);
         vec3 ground = (rgb - .38) * 1.12 + vec3(.34,.373,.405);
         ground = mix(ground,vec3(dot(ground,vec3(.2126,.7152,.0722))),.12);
         rgb = mix(rgb,ground,smoothstep(55.,180.,distanceM));
