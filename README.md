@@ -10,7 +10,11 @@
 | 金融城 · 南部新区 | 南部新区走廊 | 620 m | 100 m | 2 km |
 | 锦江走廊 · 沿江 | 锦江沿岸预演 | 620 m | 80 m | 2 km |
 
-战斗机模型为 Blender 制作原创展示涂装的双发喷气 GLB（CF-01，6,496 三角面）；城区建筑模型（`public/assets/chengdu.glb`，2,970 个轮廓与分部）及离线街区托底图（`public/assets/chengdu-streets.webp`）基于 OpenStreetMap 公开轮廓数据在 Blender 中建模并贴图生成。
+战斗机模型为 Blender 制作原创展示涂装的双发喷气 GLB（CF-01，12,692 三角面），采用珍珠灰蒙皮、深蓝垂尾与金色识别带。
+
+成都城区模型（`public/assets/chengdu.glb`）在 Blender 中按建筑轮廓批量生成。交子双子塔、339 熊猫塔、安顺廊桥单独建模。立面、屋顶、树冠和暮色亮窗为程序化近似。主城区与金融城的透明贴图（`chengdu-central.webp`、`chengdu-south.webp`）在卫星影像上补充河岸、绿地和主要道路，底图加载期间使用 `chengdu-streets.webp`。
+
+`public/assets/chengdu.json` 保留 23,321 条轮廓和建筑分部，坐标单位为百万分之一度，第四项记录高度来源。3,051 条沿用地图渲染高度（`osm`）。[OpenMapTiles 的高度规则](https://github.com/openmaptiles/openmaptiles/blob/master/layers/building/building.sql)可能将缺少高度的楼设为 5 米，因此对原值为 5 米的轮廓，取轮廓内有效栅格中心点的高度中位数并取整（`cnbh`，19,407 条），其余 863 条保留 5 米（`default`）。这也可能覆盖原本确为 5 米的楼。遥感估算存在年份差异、相邻建筑混合及配准误差，不能用作单楼实测高度。
 
 ## 运行
 
@@ -63,5 +67,6 @@ npm run dev
 - 卫星影像：Esri World Imagery（Esri、Maxar、Earthstar Geographics 及 GIS User Community），页面保留来源信息。
 - 高程：[Esri WorldElevation3D Terrain3D](https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer)。
 - 城区建筑轮廓与街区底图：[OpenFreeMap](https://openfreemap.org/) / [OpenMapTiles](https://openmaptiles.org/) / [© OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)（ODbL），页面保留署名。
+- 楼高估算：Wanben Wu，[CNBH-10m](https://doi.org/10.5281/zenodo.7064268)（2020 年，10 米栅格，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），在成都局部范围内按建筑轮廓汇总。
 
 对外使用地图服务须遵守提供方当前条款；本仓库代码未内置付费密钥。

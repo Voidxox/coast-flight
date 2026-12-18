@@ -82,7 +82,14 @@ test('交付模型保留五个控制面与实际三角面数',()=>{
  const gltf=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));const nodes=new Map(gltf.nodes.map(n=>[n.name,n]));
  for(const n of ['Aileron_L','Aileron_R','Elevator','Rudder','Rudder_R'])assert.ok(nodes.get(n).mesh!==undefined);
  assert.ok(gltf.materials.some(m=>m.name==='CF | marigold'));
- const triangles=gltf.meshes.flatMap(m=>m.primitives).reduce((sum,p)=>sum+gltf.accessors[p.indices].count/3,0);assert.equal(triangles,13956);
+ const triangles=gltf.meshes.flatMap(m=>m.primitives).reduce((sum,p)=>sum+gltf.accessors[p.indices].count/3,0);assert.equal(triangles,12692);
+ // 蒙皮依靠场景光照，避免自发光涂装抹平曲面；标识中不再混入贴面细线。
+ for(const name of ['CF | pearl ceramic','CF | night blue','CF | marigold']){
+  const material=gltf.materials.find(m=>m.name===name);assert.ok(material);
+  assert.ok((material.emissiveFactor??[0,0,0]).every(v=>v===0));
+ }
+ const markings=gltf.meshes[nodes.get('CF | Three Feathers').mesh];
+ assert.ok(markings.primitives.every(p=>['CF | pearl ceramic','CF | marigold'].includes(gltf.materials[p.material].name)));
 });
 
 test('城区模型包含压缩网格、内置立面和屋顶材质，轮廓数据可溯源',()=>{
@@ -91,11 +98,29 @@ test('城区模型包含压缩网格、内置立面和屋顶材质，轮廓数�
  assert.equal(bytes.readUInt32LE(8),bytes.length);
  assert.ok(gltf.extensionsUsed.includes('KHR_draco_mesh_compression'));
  assert.ok(gltf.images.length>1 && gltf.images.every(i=>i.bufferView!==undefined));
- assert.ok(existsSync(resolve(root,'assets/chengdu-streets.webp')));
+ for(const layer of ['streets','central','south'])assert.ok(existsSync(resolve(root,`assets/chengdu-${layer}.webp`)));
  const source=JSON.parse(readFileSync(resolve(root,'assets/chengdu.json'),'utf8'));
  assert.match(source.credit,/OpenStreetMap/);
- assert.equal(source.buildings.length,2970);
- for(const [base,top,rings] of source.buildings)assert.ok(base<top && rings[0].length>=3);
+ assert.match(source.heightCredit,/CNBH-10m/);
+ const blocks=gltf.nodes.find(n=>n.name==='Chengdu | neighbourhoods').extras;
+ assert.equal(source.buildings.length,23321);
+ assert.equal(blocks.footprints,source.buildings.length);
+ assert.equal(blocks.estimated,source.buildings.filter(b=>b[3]==='cnbh').length);
+ assert.ok(gltf.materials.some(m=>m.emissiveTexture));
+ for(const [base,top,rings,origin] of source.buildings){
+  assert.ok(base<top && rings[0].length>=3);
+  assert.ok(['osm','cnbh','default'].includes(origin));
+  if(origin==='default')assert.equal(top,5);
+ }
+ // 三个空域的近景均需保留低层街区，防止导出时再次只留下高楼。
+ for(const {lon,lat} of Object.values(REGIONS)){
+  const nearby=source.buildings.filter(([,top,[[[x,y]]]])=>top<35 && Math.hypot((x/1e6-lon)*96000,(y/1e6-lat)*111000)<1000);
+  assert.ok(nearby.length>40);
+ }
+ for(const [name,mesh] of [['交子双子塔','Jiaozi | twin towers'],['339 熊猫塔','Chengdu | 339'],['安顺廊桥','Jinjiang | Anshun Bridge']]){
+  const {lon,lat}=LANDMARKS.find(l=>l.name===name);
+  assert.deepEqual(gltf.nodes.find(n=>n.name===mesh).extras,{lon,lat});
+ }
 });
 
 test('讲评地图按航程缩放，往北移动在画面中向上，比例尺反映相同的实际距离',()=>{
