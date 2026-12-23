@@ -59,13 +59,13 @@ void main() {
         float edge = clamp((body - noise2(p + vec2(.07,.09))) * 2. + .52,0.,1.);
         vec3 cloud = mix(vec3(.74,.795,.857), vec3(1.,.977,.933), edge) + .075 * warm;
         rgb = mix(sky, cloud, density * u_cloudMix);
-        rgb += u_horizonWarm * u_warmStrength * (.25*pow(sun,32.) + .65*pow(sun,450.) + .5*smoothstep(.99988,.99997,sun));
+        rgb += u_horizonWarm * u_warmStrength * (.09*pow(sun,32.) + .24*pow(sun,450.) + .45*smoothstep(.99988,.99997,sun));
     } else {
         // 只在远处增加空气散射，避免近景机身、楼体和地面共用一层灰雾。
         float distanceM = length(eye.xyz) / max(eye.w, .0000001);
-        float amount = 1. - exp(-max(0., distanceM - 125.) * u_fogDensity);
-        vec3 ground = (rgb - .38) * 1.12 + vec3(.34,.373,.405);
-        ground = mix(ground,vec3(dot(ground,vec3(.2126,.7152,.0722))),.12);
+        float amount = 1. - exp(-max(0., distanceM - 260.) * u_fogDensity);
+        vec3 ground = (rgb - .38) * 1.07 + vec3(.36,.374,.389);
+        ground = mix(ground,vec3(dot(ground,vec3(.2126,.7152,.0722))),.06);
         rgb = mix(rgb,ground,smoothstep(55.,180.,distanceM));
         rgb = mix(rgb, horizon, amount);
     }

@@ -11,7 +11,6 @@ interface SceneCallbacks { ready: () => void; error: (message: string) => void; 
 interface ControlNode { node: C.ModelNode; rest: C.Matrix4; current: C.Matrix4; type: 'pitch' | 'roll' | 'yaw'; sign: number; angle: number }
 interface WeatherPreset {
   sunLocal: [number, number, number];
-  lightDir: [number, number, number];
   lightColor: [number, number, number];
   lightIntensity: number;
   horizonCool: [number, number, number];
@@ -27,27 +26,25 @@ interface WeatherPreset {
 const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
   sunset: {
     sunLocal: [0.95, 0.235, 0.097],
-    lightDir: [0.58, 0.6, -0.61],
     lightColor: [1, 0.906, 0.766],
-    lightIntensity: 3.8,
+    lightIntensity: 2.8,
     horizonCool: [0.74, 0.84, 0.91],
-    horizonWarm: [1.0, 0.844, 0.645],
+    horizonWarm: [0.94, 0.79, 0.63],
     zenith: [0.071, 0.29, 0.555],
-    fogDensity: 0.0004,
-    warmStrength: 1.0,
-    cloudMix: 0.93,
-    cloudBias: 0.0,
+    fogDensity: 0.00023,
+    warmStrength: 0.72,
+    cloudMix: 0.67,
+    cloudBias: -0.06,
     skyBg: '#82b2cc',
   },
   day: {
     sunLocal: [0.45, 0.32, 0.83],
-    lightDir: [0.28, 0.34, -0.9],
     lightColor: [0.98, 0.985, 1.0],
-    lightIntensity: 4.1,
+    lightIntensity: 3.2,
     horizonCool: [0.76, 0.86, 0.94],
     horizonWarm: [0.98, 0.95, 0.88],
     zenith: [0.11, 0.39, 0.72],
-    fogDensity: 0.00024,
+    fogDensity: 0.00015,
     warmStrength: 0.38,
     cloudMix: 0.58,
     cloudBias: -0.08,
@@ -55,13 +52,12 @@ const WEATHER_PRESETS: Record<WeatherId, WeatherPreset> = {
   },
   mist: {
     sunLocal: [0.72, 0.28, 0.48],
-    lightDir: [0.46, 0.44, -0.77],
     lightColor: [0.89, 0.93, 0.98],
-    lightIntensity: 3.1,
+    lightIntensity: 2.2,
     horizonCool: [0.72, 0.78, 0.84],
     horizonWarm: [0.85, 0.87, 0.89],
     zenith: [0.35, 0.46, 0.58],
-    fogDensity: 0.00086,
+    fogDensity: 0.00065,
     warmStrength: 0.16,
     cloudMix: 0.96,
     cloudBias: 0.14,
@@ -133,12 +129,29 @@ export class CesiumFlightScene {
         vec3 reflection = czm_inverseViewRotation * reflect(-view, normal);
         float sky = dot(reflection, normalize(czm_viewerPositionWC));
         float specular = pow(max(0., dot(reflection, czm_lightDirectionWC)), 70.);
-        vec3 coat = mix(vec3(.04,.06,.09), vec3(.31,.57,.86), smoothstep(-.08,.12,sky));
+        vec3 coat = mix(vec3(.025,.035,.045), vec3(.24,.37,.48), smoothstep(-.08,.18,sky));
         if (material.roughness < .2) {
           coat += vec3(.67,.53,.32) * exp(-abs(sky-.085)*16.);
-          material.emissive += coat * (.32 + .6 * rim) + specular;
+          material.emissive += coat * (.18 + .38 * rim) + .45 * specular;
         } else {
-          material.emissive += .29 * rim * coat + .16 * specular;
+          material.emissive += .10 * rim * coat + .06 * specular;
+        }
+      }`,
+  });
+  // 窗灯只在暮色亮起，玻璃幕墙和金属包边随观察角度反射天光。
+  private facade = new C.CustomShader({
+    uniforms: { u_lights: { type: C.UniformType.FLOAT, value: 0 } },
+    fragmentShaderText: `
+      void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
+        material.emissive *= u_lights;
+        if (material.roughness < .42) {
+          vec3 view = normalize(-fsInput.attributes.positionEC);
+          vec3 reflected = czm_inverseViewRotation * reflect(-view, material.normalEC);
+          float elevation = dot(reflected, normalize(czm_viewerPositionWC));
+          float rim = pow(max(0., 1. - abs(dot(view, material.normalEC))), 3.);
+          vec3 sky = mix(vec3(.03,.047,.055), vec3(.27,.41,.55), smoothstep(-.28,.16,elevation));
+          float sun = pow(max(0., dot(reflected, czm_lightDirectionWC)), 26.);
+          material.emissive += sky * (.16 + rim * .46) + vec3(.44,.32,.18) * sun;
         }
       }`,
   });
@@ -184,11 +197,24 @@ export class CesiumFlightScene {
       baseLayer: new C.ImageryLayer(streets), baseLayerPicker: false, geocoder: false,
       homeButton: false, sceneModePicker: false, navigationHelpButton: false, animation: false,
       timeline: false, fullscreenButton: false, infoBox: false, selectionIndicator: false,
-      shouldAnimate: false, shadows: window.innerWidth > 900, scene3DOnly: true, msaaSamples: 2,
+      shouldAnimate: false, shadows: window.innerWidth > 900, scene3DOnly: true, msaaSamples: 4,
       showRenderLoopErrors: false,
       contextOptions: { webgl: { alpha: false, powerPreference: 'high-performance', antialias: false } },
     });
-    this.viewer.imageryLayers.add(new C.ImageryLayer(imagery, { minimumTerrainLevel: 10 }));
+    this.viewer.imageryLayers.add(new C.ImageryLayer(imagery, {
+      minimumTerrainLevel: 10, saturation: .78, contrast: 1.06, brightness: .96,
+    }));
+    // 只给两片近景补道路、绿地和岸线，透明区域仍然使用卫星影像。
+    for (const [area, tileWidth, tileHeight, west, south, east, north] of [
+      ['central', 3072, 2688, 104.043, 30.634, 104.106, 30.682],
+      ['south', 1792, 1792, 104.045, 30.568, 104.086, 30.602],
+    ] as const) {
+      const details = new C.SingleTileImageryProvider({
+        url: `${import.meta.env.BASE_URL}assets/chengdu-${area}.webp`, tileWidth, tileHeight,
+        rectangle: C.Rectangle.fromDegrees(west, south, east, north),
+      });
+      this.viewer.imageryLayers.add(new C.ImageryLayer(details, { minimumTerrainLevel: 9 }));
+    }
     this.viewer.useBrowserRecommendedResolution = false;
     this.viewer.resolutionScale = Math.min(devicePixelRatio || 1, 1.5) / (devicePixelRatio || 1);
     this.viewer.targetFrameRate = 60;
@@ -196,7 +222,7 @@ export class CesiumFlightScene {
     if (frustum instanceof C.PerspectiveFrustum && frustum.fov) this.baseFov = frustum.fov;
     const scene = this.viewer.scene;
     scene.shadowMap.maximumDistance = 2600;
-    scene.shadowMap.darkness = .47;
+    scene.shadowMap.darkness = .58;
     scene.shadowMap.softShadows = true;
     scene.globe.shadows = C.ShadowMode.RECEIVE_ONLY;
     scene.globe.depthTestAgainstTerrain = true;
@@ -323,6 +349,7 @@ export class CesiumFlightScene {
 
   private applyWeather(weather: WeatherId): void {
     this.weather = weather;
+    this.facade.setUniform('u_lights', weather === 'sunset' ? .7 : 0);
     const p = WEATHER_PRESETS[weather];
     C.Cartesian3.fromElements(p.sunLocal[0], p.sunLocal[1], p.sunLocal[2], this.weatherUniforms.u_sunLocal);
     C.Cartesian3.fromElements(p.horizonCool[0], p.horizonCool[1], p.horizonCool[2], this.weatherUniforms.u_horizonCool);
@@ -337,15 +364,24 @@ export class CesiumFlightScene {
     scene.backgroundColor = C.Color.fromCssColorString(p.skyBg);
     scene.fog.density = p.fogDensity * 1.35;
     const enu = C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(this.lightOrigin.lon, this.lightOrigin.lat));
+    // 天空太阳、机身高光和楼群投影共用一个光源方向，避免日落与阴影相互矛盾。
     scene.light = new C.DirectionalLight({
       direction: C.Matrix4.multiplyByPointAsVector(
         enu,
-        C.Cartesian3.normalize(new C.Cartesian3(p.lightDir[0], p.lightDir[1], p.lightDir[2]), new C.Cartesian3()),
+        C.Cartesian3.normalize(new C.Cartesian3(-p.sunLocal[0], -p.sunLocal[1], -p.sunLocal[2]), new C.Cartesian3()),
         new C.Cartesian3(),
       ),
       color: new C.Color(p.lightColor[0], p.lightColor[1], p.lightColor[2]),
       intensity: p.lightIntensity,
     });
+    // 自定义天空不参与 Cesium 默认环境采样，以同色天空漫射补足背光面，保留直接光的曲面层次。
+    for (const model of [this.aircraft, this.city]) {
+      if (!model) continue;
+      const fill = model === this.city ? 1.5 : weather === 'sunset' ? 1.2 : .9;
+      model.imageBasedLighting.sphericalHarmonicCoefficients = Array.from({ length: 9 }, (_, i) =>
+        i === 0 ? new C.Cartesian3(p.horizonCool[0] * fill, p.horizonCool[1] * fill, p.horizonCool[2] * fill) : new C.Cartesian3(),
+      );
+    }
   }
 
   setGuides(enabled: boolean): void {
@@ -365,10 +401,13 @@ export class CesiumFlightScene {
       url: `${import.meta.env.BASE_URL}assets/chengdu.glb`,
       modelMatrix: C.Transforms.eastNorthUpToFixedFrame(C.Cartesian3.fromDegrees(104.066, 30.657, 494)),
       upAxis: C.Axis.Z, forwardAxis: C.Axis.X, allowPicking: false,
-      shadows: C.ShadowMode.CAST_ONLY,
+      // 保留楼群落在街区上的投影，避免低角度光源在幕墙和屋面产生自阴影条纹。
+      shadows: C.ShadowMode.CAST_ONLY, customShader: this.facade,
+      credit: new C.Credit('<a href="https://doi.org/10.5281/zenodo.7064268">估算楼高 · W. Wu / CNBH-10m</a>'),
     }).then(city => {
       if (this.disposed) { city.destroy(); return; }
       this.city = this.viewer.scene.primitives.add(city);
+      this.applyWeather(this.weather);
       city.show = false;
       city.errorEvent.addEventListener(() => this.callbacks.notice('楼群暂不可用，仍可查看卫星影像。'));
     }).catch(() => { if (!this.disposed) this.callbacks.notice('未能加载城区模型。'); });
@@ -390,6 +429,7 @@ export class CesiumFlightScene {
         }).then(model => {
           if (this.disposed) { model.destroy(); return; }
           this.aircraft = this.viewer.scene.primitives.add(model);
+          this.applyWeather(this.weather);
         }),
       ]);
       if (this.disposed || !this.aircraft) return;
@@ -593,12 +633,18 @@ export class CesiumFlightScene {
   private updateGround(state: FlightState): void {
     if (!this.terrain) return;
     const cart = C.Cartographic.fromDegrees(state.lon, state.lat, 0, this.carto);
-    // 地形服务切换时会短暂退回椭球。等到成都地表出现再显示楼群，避免初次加载时建筑悬空。
-    if (this.city && !this.city.show && (this.viewer.scene.globe.getHeight(cart) ?? 0) > 0) this.city.show = true;
     // 屏幕上的粗层级地形在首屏可能高于出发海拔。离地和触地始终共用固定层级采样。
     const { lon, lat } = state;
     const grid = this.groundGrid;
     this.groundHeight = grid ? groundAt(grid, lon, lat) : null;
+    // 粗地形也有正高程。楼脚下延 10 米，首次显示时等地表误差落到这段范围内。
+    if (this.city && !this.city.show) {
+      const globe = this.viewer.scene.globe;
+      const surface = globe.getHeight(cart);
+      if (surface && (this.groundHeight === null ? globe.tilesLoaded : Math.abs(surface - this.groundHeight) < 10)) {
+        this.city.show = true;
+      }
+    }
     if (this.sampling || performance.now() < this.retryAfter) return;
     if (grid && this.groundHeight !== null &&
         Math.max(Math.abs(lon - grid.lon), Math.abs(lat - grid.lat)) < GRID_RADIUS * GRID_STEP / 2) return;
@@ -637,5 +683,6 @@ export class CesiumFlightScene {
     this.controls = [];
     if (!this.viewer.isDestroyed()) this.viewer.destroy();
     this.lacquer.destroy();
+    this.facade.destroy();
   }
 }

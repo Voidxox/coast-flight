@@ -44,11 +44,11 @@ export const WEATHERS: Record<WeatherId, { label: string; desc: string }> = {
 };
 export const LANDMARKS: readonly Landmark[] = [
   { name: '天府广场', lon: 104.0658, lat: 30.6574, altitude: 555 },
-  { name: '339 熊猫塔', lon: 104.0938, lat: 30.6635, altitude: 845 },
+  { name: '339 熊猫塔', lon: 104.09202, lat: 30.664693, altitude: 830 },
   { name: '春熙路 · 太古里', lon: 104.0815, lat: 30.6537, altitude: 585 },
   { name: '合江亭', lon: 104.0846, lat: 30.6458, altitude: 548 },
-  { name: '安顺廊桥', lon: 104.0897, lat: 30.6424, altitude: 545 },
-  { name: '交子双子塔', lon: 104.0672, lat: 30.5795, altitude: 735 },
+  { name: '安顺廊桥', lon: 104.083351, lat: 30.644198, altitude: 509 },
+  { name: '交子双子塔', lon: 104.062266, lat: 30.585042, altitude: 707 },
   { name: '环球中心', lon: 104.0637, lat: 30.5692, altitude: 620 },
 ];
 export function courseGates(region: RegionId): CourseGate[] {
